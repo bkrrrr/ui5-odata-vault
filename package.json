@@ -1,0 +1,48 @@
+{
+  "name": "ui5-odata-vault",
+  "version": "0.1.0",
+  "description": "Records the OData data a UI5 app reads, as files for SAP's UI5 tooling mock server",
+  "homepage": "https://github.com/bkrrrr/ui5-odata-vault#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bkrrrr/ui5-odata-vault.git"
+  },
+  "bugs": {
+    "url": "https://github.com/bkrrrr/ui5-odata-vault/issues"
+  },
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "keywords": ["ui5", "openui5", "sapui5", "odata", "recorder", "mock data"],
+  "exports": {
+    "./record": {
+      "types": "./types/record/index.d.ts",
+      "default": "./src/record/index.js"
+    }
+  },
+  "files": ["src", "types", "LICENSE.md"],
+  "scripts": {
+    "test": "playwright test --max-failures=10",
+    "lint": "eslint .",
+    "types": "tsc -p tsconfig.types.json",
+    "prepublishOnly": "npm run types"
+  },
+  "engines": {
+    "node": ">=26"
+  },
+  "peerDependencies": {
+    "@playwright/test": ">=1.50"
+  },
+  "peerDependenciesMeta": {
+    "@playwright/test": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@playwright/test": "1.64.1",
+    "@types/node": "^26.6.11",
+    "eslint": "10.16.0",
+    "globals": "17.14.0",
+    "typescript": "^7.0.2"
+  }
+}
