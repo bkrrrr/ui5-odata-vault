@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<library xmlns="http://www.sap.com/sap.ui.library.xsd">
+	<name>ui5.odata.vault</name>
+	<vendor>ui5-odata-vault</vendor>
+	<version>${version}</version>
+	<copyright>${copyright}</copyright>
+	<documentation>Offline data for UI5 apps</documentation>
+	<dependencies>
+		<dependency><libraryName>sap.ui.core</libraryName></dependency>
+		<dependency><libraryName>sap.m</libraryName></dependency>
+		<dependency><libraryName>sap.ui.layout</libraryName><lazy>true</lazy></dependency>
+	</dependencies>
+</library>
