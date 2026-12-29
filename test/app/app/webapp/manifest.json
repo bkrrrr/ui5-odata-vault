@@ -6,7 +6,8 @@
 		"title": "Orders",
 		"applicationVersion": { "version": "1.0.0" },
 		"dataSources": {
-			"mainService": { "uri": "/odata/v4/orders/", "type": "OData", "settings": { "odataVersion": "4.0" } }
+			"mainService": { "uri": "/odata/v4/orders/", "type": "OData", "settings": { "odataVersion": "4.0" } },
+			"stockService": { "uri": "/odata/v4/stock/", "type": "OData", "settings": { "odataVersion": "4.0" } }
 		}
 	},
 	"sap.ui5": {
@@ -17,6 +18,10 @@
 				"dataSource": "mainService",
 				"preload": true,
 				"settings": { "autoExpandSelect": true, "earlyRequests": true, "operationMode": "Server" }
+			},
+			"stock": {
+				"dataSource": "stockService",
+				"settings": { "autoExpandSelect": true, "operationMode": "Server" }
 			}
 		},
 		"rootView": { "viewName": "shop.orders.view.Orders", "type": "XML", "id": "orders" }

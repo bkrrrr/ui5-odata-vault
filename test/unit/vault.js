@@ -10,20 +10,24 @@ export async function openVault({ baseURL, ...options }) {
 		document: { baseURI: baseURL },
 		navigator: { onLine: true },
 		sent: [],
+		network: fetch, // to be replaced by one that breaks
 		XMLHttpRequest: class {},
 		fetch: (input, init) => {
 			if (!scope.navigator.onLine) return Promise.reject(new TypeError("offline"));
 			scope.sent.push(typeof input === "string" ? input : input.url);
-			return fetch(input, init);
+			return scope.network(input, init);
 		}
 	};
 	const vault = await Vault.start({ services: [ROOT], store: memoryStore(), scope, ...options });
 	/** The app's own request, as the model sends it */
-	const get = async (path) => {
-		const response = await scope.fetch(new URL(`${ROOT}${path}`, baseURL).href, { headers: ACCEPT });
+	const send = async (method, path, body, headers) => {
+		const response = await scope.fetch(new URL(`${path.startsWith("/") ? "" : ROOT}${path}`, baseURL).href, {
+			method, headers: { ...ACCEPT, ...body && { "Content-Type": "application/json" }, ...headers },
+			body: body && JSON.stringify(body)
+		});
 		const text = await response.text();
 		const isJson = /json/.test(response.headers.get("content-type") ?? "");
 		return { status: response.status, body: isJson ? JSON.parse(text) : text };
 	};
-	return { vault, scope, get };
+	return { vault, scope, send, get: (path) => send("GET", path) };
 }

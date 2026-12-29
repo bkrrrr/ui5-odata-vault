@@ -27,6 +27,15 @@ sap.ui.define([
 			this.byId("detail").setBindingContext(event.getSource().getBindingContext());
 			this.byId("app").to(this.byId("detail"));
 		},
+		onCreate() {
+			this.byId("orders").getBinding("items").create({ number: 2000, title: "New order", status: "O" });
+		},
+		async onDelete() {
+			const order = this.byId("detail").getBindingContext();
+			this.byId("app").back();
+			this.byId("detail").setBindingContext(null);
+			await order.delete();
+		},
 		onBack() {
 			this.byId("app").back();
 		}

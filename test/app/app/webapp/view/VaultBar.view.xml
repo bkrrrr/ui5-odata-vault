@@ -6,7 +6,10 @@
 		<v:FetchButton id="fetch" entitySet="Orders" expand="customer,items"/>
 		<v:FetchButton id="fetchSome" text="Fetch with Filter" entitySet="Orders" expand="customer,items"
 			filterDialog="true" filterFields="title,status,number,urgent,dueOn"/>
+		<v:FetchButton id="fetchStock" text="Fetch Stock" entitySet="Stock"/>
 		<v:UpdateButton id="update"/>
+		<v:ChangesButton id="changes"/>
+		<v:SyncButton id="sync"/>
 		<v:ResetButton id="reset"/>
 	</OverflowToolbar>
 </mvc:View>

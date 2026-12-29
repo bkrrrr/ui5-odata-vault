@@ -15,6 +15,7 @@
 							<core:Item key="O" text="Open"/>
 							<core:Item key="A" text="Accepted"/>
 						</Select>
+						<Button id="create" text="Create" press=".onCreate"/>
 						<Button id="sort" icon="sap-icon://sort" tooltip="Sort by total" press=".onSort"/>
 					</OverflowToolbar>
 				</headerToolbar>
@@ -33,8 +34,27 @@
 					</ColumnListItem>
 				</items>
 			</Table>
+			<Table id="stock" headerText="Stock" items="{
+					path: 'stock>/Stock', filters: { path: 'warehouse', operator: 'EQ', value1: 'A' }, sorter: { path: 'product' }
+				}">
+				<columns>
+					<Column><Text text="Product"/></Column>
+					<Column hAlign="End"><Text text="Amount"/></Column>
+				</columns>
+				<items>
+					<ColumnListItem>
+						<Text text="{stock>product}"/>
+						<Text text="{stock>amount}"/>
+					</ColumnListItem>
+				</items>
+			</Table>
 		</Page>
 		<Page id="detail" title="{title}" showNavButton="true" navButtonPress=".onBack">
+			<headerContent>
+				<Button id="delete" text="Delete" press=".onDelete"/>
+			</headerContent>
+			<Label text="Title" labelFor="title"/>
+			<Input id="title" value="{title}"/>
 			<ObjectStatus title="Customer" text="{customer/name}, {customer/city}"/>
 			<List id="items" headerText="Items" items="{ path: 'items', sorter: { path: 'position' } }">
 				<StandardListItem title="{product}" info="{quantity}"/>

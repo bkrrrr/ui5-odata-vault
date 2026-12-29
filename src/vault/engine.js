@@ -23,52 +23,73 @@ export function errorAnswer(error) {
 	return answer(error.status, { error: { code: String(error.status), message: error.message } });
 }
 
+/** "Orders(ID=1)/items?$top=5" → its steps and query options */
+export function parseUrl(url) {
+	const at = url.indexOf("?");
+	const path = decodeURIComponent(at < 0 ? url : url.slice(0, at));
+	return { path, steps: segments(path).map(segment), options: parseQuery(at < 0 ? "" : url.slice(at + 1)) };
+}
+
+/**
+ * What a path leads to, as far as entities go.
+ * @param {import("./Data.js").Data} data
+ * @param {{ name: string, key: Record<string, string> | null }[]} steps
+ * @returns {{ set: string, rows: object[] | null, single: boolean, rest: { name: string }[],
+ *   parent: { set: string, row: object, nav: string } | null }}  rows null: the whole set; rest: $count or a property
+ */
+export function locate(data, steps, path = "") {
+	const [first, ...others] = steps;
+	if (!first) throw unsupported("the service document");
+	if (!data.meta.sets[first.name]) throw unsupported(`"${first.name}" (only entity sets can be used)`);
+	let set = first.name, single = !!first.key, parent = null;
+	let rows = first.key ? [entity(data, set, first.key)] : null;
+	for (const [i, step] of others.entries()) {
+		const last = i === others.length - 1;
+		if (last && (step.name === "$count" ? !single : step.name in data.info(set).properties)) {
+			return { set, rows, single, parent, rest: [step] };
+		}
+		if (!single || !rows.length || step.name.startsWith("$") || step.name.includes(".")) throw unsupported(`"${path}"`);
+		const nav = data.navigation(set, step.name);
+		parent = { set, row: rows[0], nav: step.name };
+		// a list to add to or a member by its key needs no complete list
+		rows = step.key ? [entity(data, nav.set, step.key)] : null;
+		set = nav.set;
+		single = !!step.key || !nav.many;
+		if (!rows && !(last && nav.many)) rows = data.related(parent.set, parent.row, parent.nav);
+	}
+	return { set, rows, single, parent, rest: [] };
+}
+
 /**
  * @param {import("./Data.js").Data} data
  * @param {string} url  relative to the service root: "Orders(ID=1)/items?$top=5"
  * @returns {Answer}
  */
 export function read(data, url) {
-	const at = url.indexOf("?");
-	const path = decodeURIComponent(at < 0 ? url : url.slice(0, at));
-	const options = parseQuery(at < 0 ? "" : url.slice(at + 1));
-	const [first, ...rest] = segments(path).map(segment);
-	if (!first) throw unsupported("the service document");
-	if (!data.meta.sets[first.name]) throw unsupported(`"${first.name}" (only entity sets can be read)`);
-
-	let set = first.name;
-	let rows = first.key ? [entity(data, set, first.key)] : null; // null: the whole set
-	let single = !!first.key;
-	for (const [i, step] of rest.entries()) {
-		if (step.name === "$count" && !single && i === rest.length - 1) {
-			const { count } = queryList(data, set, rows ?? data.list(set), { ...options, $count: "true" });
-			return { ...answer(200, null), headers: { "OData-Version": "4.0", "Content-Type": "text/plain" }, body: String(count) };
-		}
-		if (!single || step.name.startsWith("$") || step.name.includes(".")) throw unsupported(`"${path}"`);
-		const { properties } = data.info(set);
-		if (step.name in properties && i === rest.length - 1) {
-			const value = rows[0][step.name] ?? null;
-			if (value === null) return answer(204, null);
-			const etag = rows[0]["@odata.etag"];
-			return answer(200, { "@odata.context": `$metadata#${path}`, ...etag ? { "@odata.etag": etag } : {}, value });
-		}
-		const nav = data.navigation(set, step.name);
-		rows = data.related(set, rows[0], step.name);
-		set = nav.set;
-		single = !nav.many;
-		if (step.key) {
-			const wanted = data.keyOf(set, keyRow(data, set, step.key));
-			rows = rows.filter((r) => data.keyOf(set, r) === wanted);
-			if (!rows.length) throw new ODataError(404, `"${path}" does not exist`);
-			single = true;
-		}
+	const { path, steps, options } = parseUrl(url);
+	const { set, rows, single, rest: [end], parent } = locate(data, steps, path);
+	const list = () => rows ?? (parent ? data.related(parent.set, parent.row, parent.nav) : data.list(set));
+	if (end?.name === "$count") {
+		const { count } = queryList(data, set, list(), { ...options, $count: "true" });
+		return { status: 200, headers: { "OData-Version": "4.0", "Content-Type": "text/plain" }, body: String(count) };
+	}
+	if (end) {
+		const value = rows[0]?.[end.name] ?? null;
+		if (value === null) return answer(204, null);
+		const etag = rows[0]["@odata.etag"];
+		return answer(200, { "@odata.context": `$metadata#${path}`, ...etag ? { "@odata.etag": etag } : {}, value });
 	}
 	if (single) {
 		if (!rows.length) return answer(204, null); // a navigation to one that is empty
-		return answer(200, { "@odata.context": `$metadata#${set}/$entity`, ...queryOne(data, set, rows[0], options) });
+		return entityAnswer(data, set, rows[0], options);
 	}
-	const { value, count } = queryList(data, set, rows ?? data.list(set), options);
+	const { value, count } = queryList(data, set, list(), options);
 	return answer(200, { "@odata.context": `$metadata#${set}`, ...count === null ? {} : { "@odata.count": count }, value });
+}
+
+/** @returns {Answer} */
+export function entityAnswer(data, set, row, options, status = 200) {
+	return answer(status, { "@odata.context": `$metadata#${set}/$entity`, ...queryOne(data, set, row, options) });
 }
 
 /** A key as the URL has it, with the values as the rows have them */
@@ -82,7 +103,8 @@ export function keyRow(data, set, key) {
 }
 
 function entity(data, set, key) {
-	const found = data.get(set, data.keyOf(set, keyRow(data, set, key)));
+	const wanted = data.keyOf(set, keyRow(data, set, key));
+	const found = data.get(set, wanted) ?? data.get(set, data.aliases.get(`${set}|${wanted}`));
 	if (found) return found.row;
 	const name = `${set}(${Object.values(key).join(",")})`;
 	throw data.complete.has(set) ? new ODataError(404, `${name} does not exist`) : notStored(name);

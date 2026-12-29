@@ -21,6 +21,18 @@ export class Data {
 		/** Entity sets a fetch asked for by name (not only through an $expand) */
 		this.fetched = new Set();
 		this.indexes = new Map();
+		/** "set|key" as it was made on the device → the key the server gave: the app may still use the old one */
+		this.aliases = new Map();
+	}
+
+	/** A copy to change; the rows themselves are shared and never changed in place */
+	copy() {
+		const copy = new Data(this.meta);
+		for (const [set, rows] of this.sets) copy.sets.set(set, new Map(rows));
+		copy.complete = new Set(this.complete);
+		copy.fetched = new Set(this.fetched);
+		copy.aliases = this.aliases;
+		return copy;
 	}
 
 	info(set) {
