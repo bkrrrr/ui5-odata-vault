@@ -1,7 +1,7 @@
 {
   "name": "ui5-odata-vault",
   "version": "0.1.0",
-  "description": "Offline data for UI5 apps (OData V4), and a recorder for the OData data an app reads",
+  "description": "Offline data for UI5 apps (OData V2 and V4), and a recorder for the OData data an app reads",
   "homepage": "https://github.com/bkrrrr/ui5-odata-vault#readme",
   "repository": {
     "type": "git",
@@ -64,6 +64,7 @@
   },
   "devDependencies": {
     "@abnamo/openui5": "1.154.0",
+    "@cap-js-community/odata-v2-adapter": "^1.16.4",
     "@cap-js/sqlite": "^3.1.3",
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.64.1",

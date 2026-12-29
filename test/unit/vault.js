@@ -2,6 +2,7 @@
 import { Vault, memoryStore } from "../../src/vault/index.js";
 
 export const ROOT = "/odata/v4/orders/";
+export const ROOT_V2 = "/odata/v2/orders/";
 const ACCEPT = { Accept: "application/json;odata.metadata=minimal;IEEE754Compatible=true" };
 
 /** @param {{ baseURL: string } & Partial<ConstructorParameters<typeof Vault>[0]>} options */
@@ -21,7 +22,8 @@ export async function openVault({ baseURL, ...options }) {
 	const vault = await Vault.start({ services: [ROOT], store: memoryStore(), scope, ...options });
 	/** The app's own request, as the model sends it */
 	const send = async (method, path, body, headers) => {
-		const response = await scope.fetch(new URL(`${path.startsWith("/") ? "" : ROOT}${path}`, baseURL).href, {
+		const full = /^(?:\/|http)/.test(path) ? path : `${ROOT}${path}`;
+		const response = await scope.fetch(new URL(full, baseURL).href, {
 			method, headers: { ...ACCEPT, ...body && { "Content-Type": "application/json" }, ...headers },
 			body: body && JSON.stringify(body)
 		});

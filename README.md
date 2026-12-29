@@ -2,11 +2,11 @@
 
 Two things for UI5 apps with OData:
 
-- **Offline data:** keep chosen OData V4 data on the device. While the server cannot be reached, the app reads, filters,
+- **Offline data:** keep chosen OData data (V4 and V2) on the device. While the server cannot be reached, the app reads, filters,
   sorts and changes it as before; the changes are sent later. Made for apps packaged with [Capacitor](https://capacitorjs.com), works in a browser too.
 - **Recording:** the data an app reads becomes files for a mock server.
 
-Early version. OData V2 comes next.
+Early version.
 
 ## Offline data
 
@@ -38,7 +38,7 @@ sap.ui.define(["ui5/odata/vault/Vault"], (Vault) => {
 
 | Option | |
 |---|---|
-| `component` | your component's name: all OData V4 data sources of its `manifest.json` are used, one or many |
+| `component` | your component's name: all OData data sources of its `manifest.json` are used, one or many, V4 and V2 |
 | `services` | or their addresses: `["https://my.server/odata/v4/orders/"]` |
 | `mode` | `"auto"` (default): the stored data only while the server cannot be reached. `"local"`: always, for what is stored; changes wait for a sync |
 | `headers` | a function that returns headers for the vault's own requests, for example an `Authorization` |
@@ -53,6 +53,8 @@ await vault.fetch("Orders", { filter: "status eq 'O'", expand: "items,customer" 
 await vault.update();   // everything again that was fetched
 await vault.reset();    // removes it; fails while changes are unsent, unless { force: true }
 ```
+
+`filter` and `expand` are written as the service wants them: `substringof('desk',title)` for V2.
 
 Fetching a set again replaces what was fetched before. With a `name`, several selections of one set are kept.
 
@@ -109,7 +111,7 @@ For your own, `Vault.getModel()` is a JSON model with `online`, `busy`, `lastFet
 
 - `$filter` (comparisons, `and`, `or`, `not`, `in`, `any`, `all`, text and date functions, fields of other sets),
   `$orderby`, `$top`, `$skip`, `$count`, `$select`, `$expand`, `$search` (words and phrases), `$batch`
-- `POST`, `PATCH`, `DELETE`, new records with their items (deep create)
+- `POST`, `PATCH` (V2: `MERGE`), `DELETE`, new records with their items (deep create)
 - Anything else, for example `$apply`, functions and actions, gets an error that names it, never a wrong result
 - Text is sorted by character code, as most databases do. A server with a language's own order sorts differently
 
@@ -128,7 +130,7 @@ The plugin can encrypt: give it a secret, then `store: sqliteStore("my-app", { e
 
 ### Good to know
 
-- Not possible offline: file uploads, `PUT`, `@odata.bind`, and Fiori elements' drafts.
+- Not possible offline: file uploads, `PUT`, links to other records (`@odata.bind`, `$links`), and Fiori elements' drafts.
 - All stored rows are held in memory. Thousands are fine; do not fetch a whole system.
 - The app's own files must be on the device: Capacitor does that, a plain web page does not.
 - Requests of a packaged app go to another origin: allow it on the server (CORS), or turn on Capacitor's `CapacitorHttp`.

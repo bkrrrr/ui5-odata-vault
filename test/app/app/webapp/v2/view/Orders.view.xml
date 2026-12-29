@@ -1,0 +1,49 @@
+<mvc:View xmlns="sap.m" xmlns:core="sap.ui.core" xmlns:mvc="sap.ui.core.mvc" xmlns:v="ui5.odata.vault"
+	core:require="{ DateTime: 'sap/ui/model/odata/type/DateTime', Int32: 'sap/ui/model/odata/type/Int32' }"
+	controllerName="shop.v2.controller.Orders" displayBlock="true" height="100%">
+	<App id="root">
+		<Page title="{i18n>appTitle}" class="sapUiResponsivePadding--header">
+			<subHeader>
+				<OverflowToolbar>
+					<v:Status id="vaultStatus"/>
+					<ToolbarSpacer/>
+					<v:SyncButton id="sync" done=".onRefresh"/>
+					<v:ChangesButton id="changes" done=".onRefresh"/>
+					<v:FetchButton id="fetch" entitySet="Orders" expand="customer" filterDialog="true"
+						filterFields="title,number,total,dueOn,modifiedAt" done=".onRefresh"/>
+					<v:UpdateButton id="update" done=".onRefresh"/>
+					<v:ResetButton id="reset"/>
+				</OverflowToolbar>
+			</subHeader>
+			<Table id="table" class="sapUiResponsiveMargin" width="auto" mode="SingleSelectLeft" growing="true"
+				growingThreshold="10" updateFinished=".onUpdateFinished" items="{
+					path: '/Orders', parameters: { expand: 'customer' }, sorter: { path: 'number' }
+				}">
+				<headerToolbar>
+					<OverflowToolbar>
+						<Title id="count"/>
+						<ToolbarSpacer/>
+						<SearchField id="search" width="15rem" search=".onSearch"/>
+						<Button id="create" text="{i18n>create}" type="Transparent" press=".onCreate"/>
+						<Button id="delete" text="{i18n>delete}" type="Transparent" press=".onDelete"/>
+						<Button id="save" text="{i18n>save}" type="Emphasized" press=".onSave"/>
+					</OverflowToolbar>
+				</headerToolbar>
+				<columns>
+					<Column width="6rem"><Text text="{i18n>number}"/></Column>
+					<Column><Text id="titleColumn" text="{i18n>title}"/></Column>
+					<Column minScreenWidth="Tablet" demandPopin="true"><Text text="{i18n>customer}"/></Column>
+					<Column minScreenWidth="Tablet" demandPopin="true"><Text text="{i18n>dueOn}"/></Column>
+				</columns>
+				<items>
+					<ColumnListItem>
+						<Text text="{ path: 'number', type: 'Int32', formatOptions: { groupingEnabled: false } }"/>
+						<Input value="{title}" ariaLabelledBy="titleColumn"/>
+						<Text text="{customer/name}"/>
+						<Text text="{ path: 'dueOn', type: 'DateTime', constraints: { displayFormat: 'Date' } }"/>
+					</ColumnListItem>
+				</items>
+			</Table>
+		</Page>
+	</App>
+</mvc:View>

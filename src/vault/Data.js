@@ -11,9 +11,10 @@ import { ODataError, notStored, unsupported } from "./errors.js";
  */
 
 export class Data {
-	/** @param {import("../record/metadata.js").ServiceMetadata} meta */
-	constructor(meta) {
-		this.meta = meta;
+	/** @param {import("./dialect/v4.js").Dialect} dialect  how the service talks */
+	constructor(dialect) {
+		this.dialect = dialect;
+		this.meta = dialect.meta;
 		/** @type {Map<string, Map<string, StoredRow>>} */
 		this.sets = new Map();
 		/** Entity sets a fetch without $filter has loaded: what is not here does not exist */
@@ -27,7 +28,7 @@ export class Data {
 
 	/** A copy to change; the rows themselves are shared and never changed in place */
 	copy() {
-		const copy = new Data(this.meta);
+		const copy = new Data(this.dialect);
 		for (const [set, rows] of this.sets) copy.sets.set(set, new Map(rows));
 		copy.complete = new Set(this.complete);
 		copy.fetched = new Set(this.fetched);
