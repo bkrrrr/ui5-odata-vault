@@ -31,12 +31,22 @@
 			"fallbackLocale": ""
 		}
 	},
+	"sap.ui": {
+		"technology": "UI5",
+		"deviceTypes": {
+			"desktop": true,
+			"tablet": true,
+			"phone": true
+		}
+	},
 	"sap.ui5": {
 		"dependencies": {
 			"minUI5Version": "1.136.0",
 			"libs": {
 				"sap.m": {},
-				"sap.ui.layout": {}
+				"sap.ui.layout": {},
+				"sap.tnt": {},
+				"ui5.odata.vault": {}
 			}
 		},
 		"contentDensities": {
@@ -82,7 +92,7 @@
 				"type": "View",
 				"viewType": "XML",
 				"path": "shop.orders.view",
-				"controlId": "app",
+				"controlId": "pages",
 				"controlAggregation": "pages"
 			},
 			"routes": [
@@ -95,6 +105,16 @@
 					"name": "order",
 					"pattern": "orders/{id}",
 					"target": "order"
+				},
+				{
+					"name": "stock",
+					"pattern": "stock",
+					"target": "stock"
+				},
+				{
+					"name": "offline",
+					"pattern": "offline",
+					"target": "offline"
 				}
 			],
 			"targets": {
@@ -107,6 +127,30 @@
 					"id": "order",
 					"name": "Order",
 					"level": 2
+				},
+				"stock": {
+					"id": "stock",
+					"name": "Stock",
+					"level": 1
+				},
+				"offline": {
+					"id": "offline",
+					"name": "Offline",
+					"level": 1
+				}
+			}
+		},
+		"config": {
+			"ui5.odata.vault": {
+				"keep": {
+					"mainService": {
+						"Orders": {
+							"expand": "customer,items"
+						}
+					},
+					"stockService": {
+						"Stock": {}
+					}
 				}
 			}
 		}

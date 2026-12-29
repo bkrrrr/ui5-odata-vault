@@ -2,16 +2,20 @@
 	core:require="{ Int32: 'sap/ui/model/odata/type/Int32', Int64: 'sap/ui/model/odata/type/Int64',
 		 formatMessage: 'sap/base/strings/formatMessage' }"
 	controllerName="shop.orders.controller.Orders" displayBlock="true">
-	<Page title="{i18n>appTitle}" class="sapUiResponsivePadding--header">
+	<Page showHeader="false">
+		<subHeader>
+			<Toolbar>
+				<SearchField id="search" search=".onFilter"/>
+			</Toolbar>
+		</subHeader>
 		<Table id="table" class="sapUiResponsiveMargin" width="auto" growing="true" growingThreshold="10" items="{
 				path: '/Orders', parameters: { $count: true }, sorter: { path: 'number' }
 			}">
 			<headerToolbar>
 				<OverflowToolbar>
-					<Title id="count" text="{ parts: ['i18n>ordersCount', { path: 'header>$count', type: 'Int64' }], formatter: 'formatMessage' }"/>
+					<Title id="count" level="H2" text="{ parts: ['i18n>ordersCount', { path: 'header>$count', type: 'Int64' }], formatter: 'formatMessage' }"/>
 					<ToolbarSpacer/>
-					<SearchField id="search" width="15rem" search=".onFilter"/>
-					<Select id="status" change=".onFilter" tooltip="{i18n>status}">
+					<Select id="status" autoAdjustWidth="true" change=".onFilter" tooltip="{i18n>status}">
 						<core:Item key="" text="{i18n>statusAll}"/>
 						<core:Item key="O" text="{i18n>statusOpen}"/>
 						<core:Item key="A" text="{i18n>statusAccepted}"/>
@@ -32,20 +36,6 @@
 					<Text text="{title}"/>
 					<Text text="{customer/name}"/>
 					<Text text="{total}"/>
-				</ColumnListItem>
-			</items>
-		</Table>
-		<Table id="stock" class="sapUiResponsiveMargin" width="auto" headerText="{i18n>stock}" items="{
-				path: 'stock>/Stock', filters: { path: 'warehouse', operator: 'EQ', value1: 'A' }, sorter: { path: 'product' }
-			}">
-			<columns>
-				<Column><Text text="{i18n>product}"/></Column>
-				<Column hAlign="End"><Text text="{i18n>amount}"/></Column>
-			</columns>
-			<items>
-				<ColumnListItem>
-					<Text text="{stock>product}"/>
-					<Text text="{stock>amount}"/>
 				</ColumnListItem>
 			</items>
 		</Table>

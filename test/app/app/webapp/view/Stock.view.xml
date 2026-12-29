@@ -1,0 +1,23 @@
+<mvc:View xmlns="sap.m" xmlns:mvc="sap.ui.core.mvc" displayBlock="true">
+	<Page showHeader="false">
+		<Table id="stock" class="sapUiResponsiveMargin" width="auto" items="{
+				path: 'stock>/Stock', filters: { path: 'warehouse', operator: 'EQ', value1: 'A' }, sorter: { path: 'product' }
+			}">
+			<headerToolbar>
+				<Toolbar>
+					<Title text="{i18n>stock}" level="H2"/>
+				</Toolbar>
+			</headerToolbar>
+			<columns>
+				<Column><Text text="{i18n>product}"/></Column>
+				<Column hAlign="End"><Text text="{i18n>amount}"/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<Text text="{stock>product}"/>
+					<Text text="{stock>amount}"/>
+				</ColumnListItem>
+			</items>
+		</Table>
+	</Page>
+</mvc:View>

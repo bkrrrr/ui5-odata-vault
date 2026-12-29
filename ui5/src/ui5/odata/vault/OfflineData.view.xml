@@ -1,0 +1,94 @@
+<mvc:View xmlns="sap.m" xmlns:core="sap.ui.core" xmlns:mvc="sap.ui.core.mvc" xmlns:v="ui5.odata.vault"
+	core:require="{
+		DateTimeOffset: 'sap/ui/model/odata/type/DateTimeOffset',
+		formatMessage: 'sap/base/strings/formatMessage'
+	}" controllerName="ui5.odata.vault.OfflineData" displayBlock="true">
+	<MessageStrip id="offline" class="sapUiSmallMargin" type="Information" showIcon="true" text="{i18n>offlineText}"
+		visible="{= !${vault>/online} }"/>
+	<MessageStrip id="problem" class="sapUiSmallMargin" type="Error" showIcon="true"
+		text="{ parts: ['i18n>problemText', 'vault>/problem/message'], formatter: 'formatMessage' }"
+		visible="{= ${vault>/online} &amp;&amp; !!${vault>/problem} }"/>
+	<IconTabBar id="tabs" expandable="false" class="sapUiResponsiveContentPadding">
+		<items>
+			<IconTabFilter key="data" text="{i18n>dataTab}">
+				<Table id="sets" ariaLabelledBy="dataTitle" noDataText="{i18n>noData}" items="{
+						path: 'vault>/sets', sorter: { path: 'service', group: '.groupByService' }
+					}">
+					<headerToolbar>
+						<Toolbar>
+							<core:InvisibleText id="dataTitle" text="{i18n>dataTitle}"/>
+							<ToolbarSpacer/>
+							<v:SyncButton id="sync" type="Transparent" busy="{vault>/busy}" enabled="{vault>/online}"/>
+							<v:ResetButton id="reset" type="Transparent"/>
+						</Toolbar>
+					</headerToolbar>
+					<columns>
+						<Column><Text text="{i18n>entityColumn}"/></Column>
+						<Column><Text text="{i18n>statusColumn}"/></Column>
+						<Column hAlign="End" width="6rem" minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
+							<Text text="{i18n>recordsColumn}"/>
+						</Column>
+						<Column minScreenWidth="Tablet" demandPopin="true" popinDisplay="Inline">
+							<Text text="{i18n>loadedColumn}"/>
+						</Column>
+						<Column hAlign="End" width="4rem"><core:InvisibleText text="{i18n>chooseRecords}"/></Column>
+					</columns>
+					<items>
+						<ColumnListItem vAlign="Middle">
+							<ObjectIdentifier title="{vault>name}" text="{
+								parts: ['vault>with', 'vault>selection', 'vault>filter'], formatter: '.formatSelection'
+							}"/>
+							<ObjectStatus text="{
+									parts: ['vault>fetchedAt', 'vault>pending', 'vault>conflicts'], formatter: '.formatSetStatus'
+								}" state="{
+									parts: ['vault>fetchedAt', 'vault>pending', 'vault>conflicts'], formatter: '.formatSetState'
+								}"/>
+							<Text text="{vault>rows}"/>
+							<Text text="{
+								path: 'vault>fetchedAt', type: 'DateTimeOffset', constraints: { V4: true, precision: 3 },
+								formatOptions: { style: 'medium' }
+							}"/>
+							<v:FetchButton icon="sap-icon://filter" text="" type="Transparent" tooltip="{i18n>chooseRecords}"
+								entitySet="{vault>set}" service="{vault>service}" selectionName="{vault>name}"
+								expand="{vault>expand}" filterDialog="true" visible="{= !${vault>with} }" enabled="{vault>/online}"/>
+						</ColumnListItem>
+					</items>
+				</Table>
+			</IconTabFilter>
+			<IconTabFilter key="changes" text="{i18n>changesTab}" count="{vault>/pending}">
+				<List id="changes" items="{vault>/changes}" noDataText="{i18n>noChanges}">
+					<CustomListItem>
+						<VBox class="sapUiSmallMargin">
+							<HBox justifyContent="SpaceBetween" wrap="Wrap" columnGap="1rem">
+								<Title level="H3" wrapping="true"
+									text="{ parts: ['vault>kind', 'vault>set', 'vault>title'], formatter: '.formatTitle' }"/>
+								<ObjectStatus text="{ path: 'vault>state', formatter: '.formatState' }"
+									state="{ path: 'vault>state', formatter: '.formatValueState' }"/>
+							</HBox>
+							<Text text="{ parts: ['vault>state', 'vault>deleted', 'vault>message'], formatter: '.formatReason' }"
+								visible="{= ${vault>state} !== 'pending' }"/>
+							<VBox class="sapUiTinyMarginTop" visible="{= ${vault>state} !== 'conflict' }"
+								items="{ path: 'vault>fields', templateShareable: false }">
+								<ObjectAttribute title="{vault>label}" text="{ path: 'vault>mine', formatter: '.formatValue' }"/>
+							</VBox>
+							<VBox class="sapUiTinyMarginTop" visible="{= ${vault>state} === 'conflict' }"
+								items="{ path: 'vault>fields', templateShareable: false }">
+								<ObjectAttribute title="{vault>label}" text="{ parts: ['i18n>mineAndServer',
+									{ path: 'vault>mine', formatter: '.formatValue' }, { path: 'vault>server', formatter: '.formatValue' }
+								], formatter: 'formatMessage' }"/>
+							</VBox>
+							<HBox class="sapUiTinyMarginTop" justifyContent="End" wrap="Wrap" columnGap="0.5rem" rowGap="0.5rem">
+								<Button text="{i18n>keepMine}" press=".onMine"
+									visible="{= ${vault>state} === 'conflict' &amp;&amp; !${vault>deleted} }"/>
+								<Button text="{i18n>sendAgain}" press=".onMine"
+									visible="{= ${vault>state} === 'rejected' || ${vault>state} === 'unclear' }"/>
+								<Button text="{= ${vault>state} === 'conflict' ? ${i18n>takeServer} : ${i18n>discard} }"
+									press=".onServer"/>
+							</HBox>
+						</VBox>
+					</CustomListItem>
+				</List>
+			</IconTabFilter>
+		</items>
+	</IconTabBar>
+</mvc:View>

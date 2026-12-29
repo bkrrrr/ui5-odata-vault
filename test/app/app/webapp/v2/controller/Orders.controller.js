@@ -28,11 +28,6 @@ sap.ui.define([
 			this._model().submitChanges({ error: this._failed });
 		},
 
-		/** The offline data has changed: read it again */
-		onRefresh() {
-			this._model().refresh(true);
-		},
-
 		_failed(error) {
 			MessageBox.error(error.message);
 		},

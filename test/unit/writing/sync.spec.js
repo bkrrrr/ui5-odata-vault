@@ -53,7 +53,7 @@ test("create, change and delete offline: seen at once, on the server after the s
 	expect((await other("GET", `Orders(${created.body.ID})`)).body.title).toBe("Made offline");
 	expect((await other("GET", `Orders(${FIRST})`)).body.title).toBe("Changed offline");
 	expect((await other("GET", `Orders(${FOURTH})`)).status).toBe(404);
-	expect(vault.state).toMatchObject({ pending: 0, sets: [{ rows: 47 }] });
+	expect(vault.state).toMatchObject({ pending: 0, sets: [{ set: "Orders", rows: 47 }, { with: "Orders" }, { with: "Orders" }] });
 	offline();
 	expect((await get(`Orders(${FIRST})`)).body.title).toBe("Changed offline");
 });

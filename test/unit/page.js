@@ -1,3 +1,5 @@
+import { expect } from "@playwright/test";
+
 // The test app in a browser. Without the server only its data is missing: the app's own files are on the device.
 const ODATA = "**/odata/v4/**";
 
@@ -23,3 +25,18 @@ function setOnLine(page, onLine) {
 export const cutServer = (page) => page.route(ODATA, (route) => route.abort("connectionrefused"));
 
 export const button = (page, name) => page.getByRole("button", { name, exact: true });
+
+/** Opens one of the app's pages with its side navigation */
+export const navigate = (page, name) => page.locator(".sapTntNLI").filter({ hasText: name }).click();
+
+/** The row of an entity set on the page "Offline Data" */
+export const stored = (page, set) => page.locator("tr.sapMListTblRow").filter({ hasText: new RegExp(`^\\s*${set}`) });
+
+/** What the side navigation says next to "Offline Data" */
+export const tag = (page) => page.locator(".sapTntNLI .sapMObjStatusText");
+
+/** Waits until the app has loaded what its manifest says; stays on the page "Offline Data" */
+export async function loaded(page) {
+	await navigate(page, "Offline Data");
+	await expect(stored(page, "Orders")).toContainText("Synced");
+}

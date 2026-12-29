@@ -15,7 +15,6 @@ sap.ui.define([
 		init() {
 			VaultButton.prototype.init.call(this);
 			this.setText(this.getBundleText("reset"));
-			this.setIcon("sap-icon://delete");
 		},
 
 		start() {

@@ -1,4 +1,3 @@
-// An app with an OData V2 model, and the vault's controls in its own view.
 sap.ui.define(["sap/ui/core/UIComponent", "ui5/odata/vault/Vault"], (UIComponent, Vault) => {
 	"use strict";
 
@@ -7,7 +6,8 @@ sap.ui.define(["sap/ui/core/UIComponent", "ui5/odata/vault/Vault"], (UIComponent
 
 		init() {
 			UIComponent.prototype.init.call(this);
-			this.setModel(Vault.getModel(), "vault");
+			Vault.connect(this);
+			this.getRouter().initialize();
 		}
 	});
 });
