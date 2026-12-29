@@ -5,8 +5,11 @@ export const ROOT = "/odata/v4/orders/";
 export const ROOT_V2 = "/odata/v2/orders/";
 const ACCEPT = { Accept: "application/json;odata.metadata=minimal;IEEE754Compatible=true" };
 
-/** @param {{ baseURL: string } & Partial<ConstructorParameters<typeof Vault>[0]>} options */
-export async function openVault({ baseURL, ...options }) {
+/**
+ * @param {{ baseURL: string, prepare?: (scope: any) => void } &
+ *   Partial<ConstructorParameters<typeof Vault>[0]>} options
+ */
+export async function openVault({ baseURL, prepare = () => {}, ...options }) {
 	const scope = {
 		document: { baseURI: baseURL },
 		navigator: { onLine: true },
@@ -19,7 +22,8 @@ export async function openVault({ baseURL, ...options }) {
 			return scope.network(input, init);
 		}
 	};
-	const vault = await Vault.start({ services: [ROOT], store: memoryStore(), scope, ...options });
+	prepare(scope);
+	const vault = await Vault.start({ services: [ROOT], store: memoryStore(), scope, automatic: false, ...options });
 	/** The app's own request, as the model sends it */
 	const send = async (method, path, body, headers) => {
 		const full = /^(?:\/|http)/.test(path) ? path : `${ROOT}${path}`;

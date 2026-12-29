@@ -71,7 +71,7 @@ test("the engine answers like the server", async ({ baseURL }) => {
 	const { vault, scope, get } = await openVault({ baseURL });
 	await vault.fetch("Orders", { expand: "items,customer" });
 	await vault.fetch("Customers");
-	expect(vault.state.sets.map((s) => [s.set, s.rows])).toEqual([["Orders", 47], ["Customers", 6]]);
+	expect(vault.state.sets.filter((s) => !s.with).map((s) => [s.set, s.rows])).toEqual([["Orders", 47], ["Customers", 6]]);
 	for (const path of SAME) {
 		const name = decodeURIComponent(path);
 		await test.step(name, async () => {

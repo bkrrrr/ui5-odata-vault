@@ -18,6 +18,8 @@ sap.ui.define(["sap/m/ButtonRenderer", "./VaultButton", "./Vault"], (ButtonRende
 				expand: { type: "string", defaultValue: "" },
 				/** The service's address, if several services have the entity set */
 				service: { type: "string", defaultValue: "" },
+				/** The selection's name, if several of one entity set are kept */
+				selectionName: { type: "string", defaultValue: "" },
 				/** Whether to ask for a filter first */
 				filterDialog: { type: "boolean", defaultValue: false },
 				/** The fields the dialog offers; without them, all fields a person can filter by */
@@ -52,13 +54,14 @@ sap.ui.define(["sap/m/ButtonRenderer", "./VaultButton", "./Vault"], (ButtonRende
 			return undefined;
 		},
 
-		work(vault, chosen = "") {
+		work(vault, chosen = "", selection = "") {
 			if (typeof chosen === "function") {
 				return chosen();
 			}
 			const filter = [this.getFilter(), chosen].filter(Boolean).map((f) => `(${f})`).join(" and ");
 			return vault.fetch(this.getEntitySet(), {
-				filter, expand: this.getExpand(), service: this.getService() || undefined
+				filter, selection, expand: this.getExpand() || undefined, name: this.getSelectionName() || undefined,
+				service: this.getService() || undefined
 			});
 		}
 	});

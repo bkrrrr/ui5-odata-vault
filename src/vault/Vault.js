@@ -6,6 +6,7 @@
 //   await vault.fetch("Orders", { filter: "status eq 'open'", expand: "items,customer" });
 
 import { parseMetadata } from "../record/metadata.js";
+import { automatic } from "./automatic.js";
 import { batchAnswer, batchRequests } from "./batch.js";
 import { Changes, write } from "./changes.js";
 import { Data } from "./Data.js";
@@ -27,7 +28,16 @@ const REACH_TIMEOUT = 5000;
  * @property {string} set
  * @property {string} [filter]
  * @property {string} [expand]
+ * @property {string} [selection]  the filter in words
+ * @property {string} [declared]  the Keep it comes from, to notice when the app changes that
  * @property {string} fetchedAt  when, ISO
+ *
+ * @typedef {object} Keep  what the app wants to have offline: it is loaded by itself
+ * @property {string} [service]  its address; needed if there are several
+ * @property {string} set
+ * @property {string} [name]
+ * @property {string} [filter]
+ * @property {string} [expand]
  *
  * @typedef {object} Service
  * @property {string} root  absolute, ending in "/"
@@ -43,10 +53,25 @@ const REACH_TIMEOUT = 5000;
  * @property {boolean} online  whether the server answered last time (and the device has a network)
  * @property {boolean} busy  fetching, updating or sending
  * @property {string | null} lastFetch  how old the oldest data is, ISO
- * @property {{ service: string, name: string, set: string, filter: string, rows: number, fetchedAt: string }[]} sets
+ * @property {SetInfo[]} sets  what is on the device, or should be
+ * @property {{ status: number, message: string } | null} problem  why the last fetch, update or sync failed
+ * @property {number} version  goes up when the app shows old data: refresh its models
  * @property {number} pending  changes that are not sent yet, all services together
  * @property {number} conflicts  how many of them need a decision
  * @property {ChangeInfo[]} changes
+ *
+ * @typedef {object} SetInfo
+ * @property {string} service
+ * @property {string} name
+ * @property {string} set
+ * @property {string} filter
+ * @property {string} expand
+ * @property {string} selection  the filter in words
+ * @property {string} with  the set it came with ($expand); empty: it was fetched itself
+ * @property {number} rows
+ * @property {string | null} fetchedAt  null: not loaded yet
+ * @property {number} pending  changes of this set that are not sent yet
+ * @property {number} conflicts  how many of them need a decision
  *
  * @typedef {object} ChangeInfo
  * @property {string} id  for resolve()
@@ -88,6 +113,13 @@ export class Vault {
 	/** @type {Set<Service>} */
 	#stale = new Set();
 	#busy = 0;
+	/** @type {Required<Keep>[]} */
+	#keeps;
+	/** @type {ReturnType<typeof automatic> | null} */
+	#automatic = null;
+	/** @type {VaultState["problem"]} */
+	#problem = null;
+	#version = 0;
 
 	/**
 	 * @param {object} options
@@ -95,11 +127,14 @@ export class Vault {
 	 * @param {import("./store/memory.js").Store | Promise<import("./store/memory.js").Store>} options.store
 	 * @param {"auto" | "local"} [options.mode]  auto: the stored data only while the server cannot be reached;
 	 *   local: always, for what is stored
+	 * @param {Keep[]} [options.keep]  what to have offline
+	 * @param {boolean} [options.automatic]  load what to keep at the start, and send changes once the server can be
+	 *   reached. In mode "local" they still wait for a sync. false: nothing without a call
 	 * @param {() => Record<string, string> | Promise<Record<string, string>>} [options.headers]  for the vault's own
 	 *   requests, for example an Authorization
 	 * @param {any} [options.scope]  the window
 	 */
-	constructor({ services, store, mode = "auto", headers = () => ({}), scope = globalThis }) {
+	constructor({ services, store, mode = "auto", keep = [], headers = () => ({}), scope = globalThis }) {
 		if (!services?.length) throw new Error("ui5-odata-vault: which services? { services: [\"/odata/v4/orders/\"] }");
 		const base = scope.document?.baseURI ?? scope.location?.href;
 		this.#services = services.map((url) => {
@@ -108,6 +143,13 @@ export class Vault {
 				root: href, metadata: null, data: null, view: null, changes: new Changes(), definitions: new Map(),
 				saved: new Map(), token: null
 			};
+		});
+		this.#keeps = keep.map(({ service, set, name = set, filter = "", expand = "" }) => {
+			const target = service ? this.#serviceOf(new URL(service.endsWith("/") ? service : `${service}/`, base).href)
+				: this.#services.length === 1 && this.#services[0];
+			if (!target) throw new Error(`ui5-odata-vault: which service has ${set}? { keep: [{ set, service }] }`);
+			checkExpand(expand);
+			return { service: target.root, set, name, filter, expand };
 		});
 		this.#store = store;
 		this.#mode = mode;
@@ -131,11 +173,16 @@ export class Vault {
 			vault.stop();
 			throw error;
 		}
+		if (options.automatic ?? true) {
+			vault.#automatic = automatic(vault, { scope: vault.#scope, sends: vault.#mode !== "local" });
+			vault.#automatic.start(); // meanwhile the app starts
+		}
 		return vault;
 	}
 
 	/** Puts the page's HTTP back and closes the store. */
 	async stop() {
+		this.#automatic?.stop();
 		this.#unwrap();
 		for (const type of ["online", "offline"]) this.#scope.removeEventListener?.(type, this.#notify);
 		await this.#queue;
@@ -146,7 +193,13 @@ export class Vault {
 		const store = await this.#store;
 		await this.#read();
 		// another window changed the data: this one follows
-		store.onWrite?.(() => this.#exclusive(async () => this.#notify(), false).catch(() => {}));
+		store.onWrite?.(() => {
+			const { pending } = this.state;
+			return this.#exclusive(async () => {
+				if (this.#mode === "local" || pending || this.state.pending) this.#version++;
+				this.#notify();
+			}, false).catch(() => {});
+		});
 	}
 
 	/** Takes everything from the store */
@@ -342,24 +395,49 @@ export class Vault {
 	 * Loads an entity set's rows and keeps them. The same name again replaces what it had loaded.
 	 * @param {string} set
 	 * @param {object} [options]
-	 * @param {string} [options.filter]  OData $filter
+	 * @param {string} [options.filter]  OData $filter; for what the app declared to keep: in addition to that filter
+	 * @param {string} [options.selection]  the filter in words, for people
 	 * @param {string} [options.expand]  OData $expand: rows of other sets to keep with them
 	 * @param {string} [options.name]  to keep several selections of one set (default: the set)
 	 * @param {string} [options.service]  its address, if several services have the set
 	 */
-	fetch(set, { filter = "", expand = "", name = set, service } = {}) {
+	fetch(set, { filter = "", selection = "", expand, name = set, service } = {}) {
 		return this.#exclusive(async () => {
-			checkExpand(expand);
 			const target = await this.#serviceWith(set, service);
-			const definition = { name, set, filter, expand, fetchedAt: new Date().toISOString() };
-			const loaded = await this.#load(target, definition);
-			await this.#keep(target, target.metadata, [[definition, loaded]]);
+			const keep = this.#keeps.find((k) => k.service === target.root && k.name === name && k.set === set);
+			await this.#fetch(target, {
+				name, set, selection, expand: expand ?? keep?.expand ?? "", declared: keep && JSON.stringify(keep),
+				filter: [keep?.filter, filter].filter(Boolean).map((f, _, all) => (all.length > 1 ? `(${f})` : f)).join(" and ")
+			});
+			if (this.#mode === "local") this.#version++;
 		});
 	}
 
-	/** Loads everything again that was fetched. Rows that are gone on the server go here too. */
+	/** @param {Service} service @param {Omit<Definition, "fetchedAt">} wanted */
+	async #fetch(service, wanted) {
+		checkExpand(wanted.expand);
+		const definition = { ...wanted, fetchedAt: new Date().toISOString() };
+		const loaded = await this.#load(service, definition);
+		await this.#keep(service, service.metadata, [[definition, loaded]]);
+	}
+
+	/** What the app wants to keep and is not there yet, or was declared differently then */
+	async #loadMissing() {
+		for (const { service: root, ...keep } of this.#keeps) {
+			const declared = JSON.stringify({ service: root, ...keep });
+			const known = this.#services.find((s) => s.root === root)?.definitions.get(keep.name);
+			if (known?.declared === declared) continue;
+			await this.#fetch(await this.#serviceWith(keep.set, root), { ...keep, declared });
+		}
+	}
+
+	/** Loads everything again that was fetched or declared. Rows that are gone on the server go here too. */
 	update() {
-		return this.#exclusive(() => this.#updateAll());
+		return this.#exclusive(async () => {
+			await this.#updateAll();
+			await this.#loadMissing();
+			if (this.#mode === "local") this.#version++;
+		});
 	}
 
 	async #updateAll(services = this.#services) {
@@ -418,8 +496,11 @@ export class Vault {
 					errors.push(error); // the other services go on
 				}
 			}
+			if (sent) this.#version++;
 			if (errors.length) throw errors[0];
 			await this.#updateAll();
+			await this.#loadMissing();
+			if (this.#mode === "local") this.#version++;
 			return { sent, open: this.state.pending };
 		});
 	}
@@ -455,6 +536,7 @@ export class Vault {
 				}
 			}
 			await this.#save(service, { data, changes });
+			this.#version++;
 		});
 	}
 
@@ -499,7 +581,12 @@ export class Vault {
 			this.#busy++;
 			this.#notify();
 			try {
-				return await alone();
+				const done = await alone();
+				this.#problem = null;
+				return done;
+			} catch (error) {
+				this.#problem = { status: error.status ?? -1, message: error.message };
+				throw error;
 			} finally {
 				this.#busy--;
 				this.#notify();
@@ -659,17 +746,41 @@ export class Vault {
 
 	/** @returns {VaultState} */
 	get state() {
-		const sets = this.#services.flatMap(({ root, data, definitions }) => [...definitions.values()].map((d) => ({
-			service: root, name: d.name, set: d.set, filter: d.filter, fetchedAt: d.fetchedAt,
-			rows: [...data.sets.get(d.set)?.values() ?? []].filter((s) => s.from.includes(d.name)).length
-		})));
 		const changes = this.#services.flatMap((service) => service.changes.list
 			.map((change) => this.#changeInfo(service, change)));
+		const sets = this.#services.flatMap((service) => this.#setsOf(service)).map((info) => {
+			const own = changes.filter((c) => c.service === info.service && c.set === info.set);
+			return { ...info, pending: own.length, conflicts: own.filter((c) => c.state !== "pending").length };
+		});
 		return {
 			online: this.#hasNetwork && this.#reachable, busy: this.#busy > 0,
-			lastFetch: sets.map((s) => s.fetchedAt).sort()[0] ?? null, sets,
+			problem: this.#problem, version: this.#version,
+			lastFetch: sets.map((s) => s.fetchedAt).filter(Boolean).sort()[0] ?? null, sets,
 			pending: changes.length, conflicts: changes.filter((c) => c.state !== "pending").length, changes
 		};
+	}
+
+	/**
+	 * What was fetched, what is still to be loaded, and what came with it.
+	 * @param {Service} service
+	 * @returns {Omit<SetInfo, "pending" | "conflicts">[]}
+	 */
+	#setsOf({ root, data, definitions }) {
+		const missing = this.#keeps.filter((k) => k.service === root && !definitions.has(k.name));
+		const own = [...definitions.values(), ...missing].map((d) => ({
+			service: root, name: d.name, set: d.set, filter: d.filter ?? "", expand: d.expand ?? "",
+			selection: /** @type {any} */ (d).selection ?? "", with: "", fetchedAt: /** @type {any} */ (d).fetchedAt ?? null,
+			rows: [...data?.sets.get(d.set)?.values() ?? []].filter((s) => s.from.includes(d.name)).length
+		}));
+		const related = [...data?.sets ?? []].filter(([set, rows]) => rows.size && !own.some((o) => o.set === set))
+			.map(([set, rows]) => {
+				const from = own.filter((o) => [...rows.values()].some((s) => s.from.includes(o.name)));
+				return {
+					service: root, name: set, set, filter: "", expand: "", selection: "", rows: rows.size,
+					with: from.map((o) => o.name).join(", "), fetchedAt: from.map((o) => o.fetchedAt).sort()[0] ?? null
+				};
+			});
+		return [...own, ...related];
 	}
 
 	/**

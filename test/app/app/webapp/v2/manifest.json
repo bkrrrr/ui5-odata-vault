@@ -24,13 +24,22 @@
 			}
 		}
 	},
+	"sap.ui": {
+		"technology": "UI5",
+		"deviceTypes": {
+			"desktop": true,
+			"tablet": true,
+			"phone": true
+		}
+	},
 	"sap.ui5": {
 		"dependencies": {
 			"minUI5Version": "1.136.0",
 			"libs": {
 				"sap.m": {},
 				"sap.ui.layout": {},
-				"ui5.odata.vault": {}
+				"ui5.odata.vault": {},
+				"sap.tnt": {}
 			}
 		},
 		"contentDensities": {
@@ -58,9 +67,54 @@
 			}
 		},
 		"rootView": {
-			"viewName": "shop.v2.view.Orders",
+			"viewName": "shop.v2.view.App",
 			"type": "XML",
-			"id": "orders"
+			"id": "app"
+		},
+		"routing": {
+			"config": {
+				"routerClass": "sap.m.routing.Router",
+				"type": "View",
+				"viewType": "XML",
+				"path": "shop.v2.view",
+				"controlId": "pages",
+				"controlAggregation": "pages"
+			},
+			"routes": [
+				{
+					"name": "orders",
+					"pattern": "",
+					"target": "orders"
+				},
+				{
+					"name": "offline",
+					"pattern": "offline",
+					"target": "offline"
+				}
+			],
+			"targets": {
+				"orders": {
+					"id": "orders",
+					"name": "Orders",
+					"level": 1
+				},
+				"offline": {
+					"id": "offline",
+					"name": "Offline",
+					"level": 1
+				}
+			}
+		},
+		"config": {
+			"ui5.odata.vault": {
+				"keep": {
+					"mainService": {
+						"Orders": {
+							"expand": "customer"
+						}
+					}
+				}
+			}
 		}
 	}
 }

@@ -1,4 +1,4 @@
-// Sends the changes of all services, then loads everything again. What needs a decision is shown.
+// Sends the changes of all services, then loads everything again. What needs a decision is in the view OfflineData.
 sap.ui.define(["sap/m/ButtonRenderer", "./VaultButton"], (ButtonRenderer, VaultButton) => {
 	"use strict";
 
@@ -7,13 +7,7 @@ sap.ui.define(["sap/m/ButtonRenderer", "./VaultButton"], (ButtonRenderer, VaultB
 	 * @extends ui5.odata.vault.VaultButton
 	 */
 	return VaultButton.extend("ui5.odata.vault.SyncButton", {
-		metadata: {
-			library: "ui5.odata.vault",
-			properties: {
-				/** Whether to open the list of changes when some need a decision */
-				showConflicts: { type: "boolean", defaultValue: true }
-			}
-		},
+		metadata: { library: "ui5.odata.vault" },
 		renderer: ButtonRenderer,
 
 		init() {
@@ -22,11 +16,8 @@ sap.ui.define(["sap/m/ButtonRenderer", "./VaultButton"], (ButtonRenderer, VaultB
 			this.setIcon("sap-icon://synchronize");
 		},
 
-		async work(vault) {
-			await vault.sync();
-			if (vault.state.conflicts && this.getShowConflicts()) {
-				await this.openDialog("Changes");
-			}
+		work(vault) {
+			return vault.sync();
 		}
 	});
 });

@@ -20,8 +20,29 @@ answers the model's requests from the stored rows when the server does not.
 npm install ui5-odata-vault
 ```
 
-UI5 Tooling finds the library `ui5.odata.vault` in it. Add it to your `manifest.json` under
-`sap.ui5/dependencies/libs`, and start the vault before your component, in an init module:
+UI5 Tooling finds the library `ui5.odata.vault` in it. In your `manifest.json`, add it to `sap.ui5/dependencies/libs`,
+and say what to keep, per data source and entity set:
+
+```json
+"sap.ui5": {
+	"config": {
+		"ui5.odata.vault": {
+			"keep": {
+				"mainService": {
+					"Orders": { "filter": "status eq 'O'", "expand": "items,customer" },
+					"Products": {}
+				}
+			}
+		}
+	}
+}
+```
+
+`filter` and `expand` are written as the service wants them: `substringof('desk',title)` for V2. Expand what your app
+shows together with the rows: what was never loaded cannot be shown offline. The app then gets an error that names it, not
+an empty list.
+
+Start the vault before your component, in an init module:
 
 ```html
 <script id="sap-ui-bootstrap" ... data-sap-ui-on-init="module:my/app/init"></script>
@@ -37,37 +58,72 @@ sap.ui.define(["ui5/odata/vault/Vault"], (Vault) => {
 });
 ```
 
+And in the component's `init`:
+
+```js
+Vault.connect(this);   // the model "vault"; and your OData models are refreshed when their data has changed
+```
+
+That is all. From now on, by itself:
+
+- At each start, what you want to keep is loaded, in the background.
+- While the server cannot be reached, the app works with it. Changes wait.
+- When the server is back, the changes are sent. Only what needs a person's decision stays.
+
 | Option | |
 |---|---|
-| `component` | your component's name: all OData data sources of its `manifest.json` are used, one or many, V4 and V2 |
-| `services` | or their addresses: `["https://my.server/odata/v4/orders/"]` |
-| `mode` | `"auto"` (default): the stored data only while the server cannot be reached. `"local"`: always, for what is stored; changes wait for a sync |
+| `component` | your component's name: its `manifest.json` says what to keep, and all its OData data sources are used, one or many, V4 and V2 |
+| `automatic` | `false`: nothing is loaded or sent without a call |
+| `services` | instead of `component`: their addresses: `["https://my.server/odata/v4/orders/"]` |
+| `mode` | `"auto"` (default): the stored data only while the server cannot be reached. `"local"`: always, for what is stored; changes wait for a call of `sync()` |
 | `headers` | a function that returns headers for the vault's own requests, for example an `Authorization` |
 | `name` | the database's name, if several apps share an origin |
 | `store` | another place for the data, see [Where the data is](#where-the-data-is) |
+
+### The page "Offline Data"
+
+A view that shows what is on the device: each entity set with its number of records, when it was synced and whether
+changes wait. People can choose which records to keep, sync at once, remove everything, and decide about conflicts. Put
+it into a page of your app, for example next to the settings:
+
+```xml
+<Page title="Offline Data">
+	<mvc:XMLView viewName="ui5.odata.vault.OfflineData"/>
+</Page>
+```
+
+`<v:Status/>` (`xmlns:v="ui5.odata.vault"`) is a small text that is only there when there is something to say: "Offline",
+"2 not sent", "1 to decide". It fits as the `tag` of a side navigation's item:
+
+```xml
+<tnt:NavigationListItem key="offline" icon="sap-icon://synchronize" text="Offline Data">
+	<tnt:tag><v:Status/></tnt:tag>
+</tnt:NavigationListItem>
+```
+
+For a page of your own there are the buttons `SyncButton`, `FetchButton` (with `filterDialog="true"` it asks which records)
+and `ResetButton`, and `Vault.getModel()`, a JSON model with `online`, `busy`, `problem` (why the last sync failed),
+`sets` (`set`, `with`, `filter`, `rows`, `fetchedAt`, `pending`, `conflicts`), `pending` and `conflicts` (numbers) and
+`changes` (`id`, `set`, `title`, `kind`, `state`, `message`, `fields`).
 
 ### Fetch, update, reset
 
 ```js
 const vault = await Vault.ready();
 await vault.fetch("Orders", { filter: "status eq 'O'", expand: "items,customer" });
-await vault.update();   // everything again that was fetched
+await vault.update();   // everything again
 await vault.reset();    // removes it; fails while changes are unsent, unless { force: true }
 ```
 
-`filter` and `expand` are written as the service wants them: `substringof('desk',title)` for V2.
-
-Fetching a set again replaces what was fetched before. With a `name`, several selections of one set are kept.
+Fetching a set again replaces what was fetched before. With a `name`, several selections of one set are kept. For a set of
+the manifest, the filter narrows the one there, and stays.
 
 If several services have a set of that name, say which: `{ service: "/odata/v4/stock/" }`.
-
-Expand what your app shows together with the rows: what was never fetched cannot be shown offline. The app then gets
-an error that names it, not an empty list.
 
 ### Change and sync
 
 While the server cannot be reached, creating, changing and deleting works on the stored data and is put on a list.
-`sync()` sends the list, for all services, then loads everything again:
+Once the server is back, the list is sent, for all services, then everything is loaded again. `sync()` does it at once:
 
 ```js
 const { sent, open } = await vault.sync();
@@ -83,30 +139,6 @@ const { sent, open } = await vault.sync();
 - **If the connection breaks** while a change is being sent, the next sync asks the server whether it arrived. If
   nobody can tell, the change is marked "unclear" and never sent again unasked.
 - A `$batch` change set stays together: all of it is done or none.
-
-After a sync, refresh your models (`model.refresh()`), for example in the button's `done` event.
-
-### Controls
-
-Optional, plain `sap.m` buttons and texts:
-
-```xml
-<OverflowToolbar xmlns:v="ui5.odata.vault">
-	<v:Status/>
-	<v:FetchButton entitySet="Orders" expand="items,customer" done=".onRefresh"/>
-	<v:FetchButton text="Fetch with Filter" entitySet="Orders" filterDialog="true" filterFields="title,status,dueOn"/>
-	<v:UpdateButton/>
-	<v:ChangesButton/>
-	<v:SyncButton done=".onRefresh"/>
-	<v:ResetButton/>
-</OverflowToolbar>
-```
-
-**Sync** covers all services. If a change needs a decision, it opens the list of changes, which **Changes** also shows.
-
-For your own, `Vault.getModel()` is a JSON model with `online`, `busy`, `lastFetch` (how old the oldest data is),
-`sets` (`set`, `filter`, `rows`, `fetchedAt`), `pending` and `conflicts` (numbers) and `changes` (`id`, `set`, `title`,
-`kind`, `state`, `message`, `fields`).
 
 ### What works offline
 
@@ -126,7 +158,7 @@ In a store, a small object with `all`, `write` and `close` (see [memory.js](src/
 | `sqliteStore(name)` | For an app packaged with Capacitor. Used by itself if [@capacitor-community/sqlite](https://github.com/capacitor-community/sqlite) is there. The system does not clean it up. Not yet tried on a device |
 | your own | `Vault.start({ store })` |
 
-If the data is deleted, what was fetched can be fetched again; **changes that are not sent yet are lost**. Sync often.
+If the data is deleted, what was loaded can be loaded again; **changes that are not sent yet are lost**.
 
 **The data is stored unencrypted.** Fetch only what may lie on the device, and call `reset()` when a user signs out.
 The SQLite plugin can encrypt: give it a secret, then `store: sqliteStore("my-app", { encrypted: true })`, from
@@ -138,7 +170,7 @@ The SQLite plugin can encrypt: give it a secret, then `store: sqliteStore("my-ap
 - All stored rows are held in memory. Thousands are fine; do not fetch a whole system.
 - The vault keeps data, not the app. To start without a server, the app's own files must be on the device: packaged
   with it, or kept by a service worker.
-- Changes are sent only by a sync, while the app is open.
+- Changes are sent only while the app is open.
 - If the app comes from another origin than its data, as packaged apps do, the server must allow it (CORS), or the
   requests go through native HTTP (Capacitor's `CapacitorHttp`).
 

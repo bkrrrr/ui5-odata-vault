@@ -1,32 +1,37 @@
 // The test app in a browser: its views and controller know nothing of the vault.
 import { expect, test } from "@playwright/test";
-import { button, cutServer, goOffline } from "./page.js";
+import { button, cutServer, goOffline, loaded, navigate, stored, tag } from "./page.js";
 
 const rows = (page) => page.locator("[id$='orders--table'] tbody tr.sapMListTblRow");
 const numbers = async (page) => (await rows(page).locator("td:nth-child(2)").allInnerTexts()).map((t) => t.trim());
 
-async function fetchOrders(page) {
-	await button(page, "Fetch").click();
-	await expect(page.getByText("Orders: 47", { exact: true })).toBeVisible();
-}
+test("online the app works as without the vault", async ({ page }) => {
+	await page.goto("/app/index.html");
+	await expect(page.getByText("Orders (47)")).toBeVisible();
+	await expect.poll(() => numbers(page)).toHaveLength(10);
+	expect((await numbers(page))[0]).toBe("1000");
+	await expect(tag(page)).toBeHidden(); // nothing to say
+});
 
-for (const file of ["plain.html", "index.html"]) {
-	test(`online the app works the same: ${file}`, async ({ page }) => {
-		await page.goto(`/app/${file}`);
-		await expect(page.getByText("Orders (47)")).toBeVisible();
-		await expect.poll(() => numbers(page)).toHaveLength(10);
-		expect((await numbers(page))[0]).toBe("1000");
-	});
-}
+test("what the manifest wants to keep is loaded by itself, and the page says what is there", async ({ page }) => {
+	await page.goto("/app/index.html");
+	await loaded(page);
+	await expect(page.getByRole("row", { name: "/odata/v4/stock/" })).toBeVisible();
+	await expect(stored(page, "Orders")).toContainText(/All records.*Synced\D*47\D/);
+	await expect(stored(page, "Items")).toContainText(/Loaded with Orders.*Synced\D*69\D/);
+	await expect(stored(page, "Customers")).toContainText(/Loaded with Orders.*Synced\D*6\D/);
+	await expect(stored(page, "Stock")).toContainText(/All records.*Synced\D*5\D/);
+});
 
 test("offline: list, filter, sort, more rows and a detail page from the stored data", async ({ page }) => {
 	const errors = [];
 	page.on("pageerror", (e) => errors.push(e.message));
 	await page.goto("/app/index.html");
-	await expect(page.getByText("Orders (47)")).toBeVisible();
-	await fetchOrders(page);
+	await loaded(page);
 	await goOffline(page);
-	await expect(page.getByText(/^Offline · Data from /)).toBeVisible();
+	await expect(page.getByText(/^You are offline\./)).toBeVisible();
+	await expect(tag(page)).toHaveText("Offline");
+	await navigate(page, "Orders");
 
 	await page.getByRole("searchbox").fill("esk");
 	await page.getByRole("searchbox").press("Enter");
@@ -47,34 +52,43 @@ test("offline: list, filter, sort, more rows and a detail page from the stored d
 
 test("the app starts without the server, from what an earlier visit fetched", async ({ page }) => {
 	await page.goto("/app/index.html");
-	await fetchOrders(page);
+	await loaded(page);
+	await navigate(page, "Orders");
 	await cutServer(page);
 	await page.reload();
 	await expect(page.getByText("Orders (47)")).toBeVisible();
-	await expect(page.getByText(/^Offline · Data from /)).toBeVisible();
+	await expect(tag(page)).toHaveText("Offline");
 	await expect.poll(() => numbers(page)).toHaveLength(10);
 });
 
-test("fetch with filter, update and reset", async ({ page }) => {
+test("choose which records to keep, sync, and remove everything", async ({ page }) => {
 	await page.goto("/app/index.html?vault=local");
-	await button(page, "Fetch with Filter").click();
+	await loaded(page);
+	await button(stored(page, "Orders"), "Choose Which Records to Keep").click();
 	const dialog = page.getByRole("dialog", { name: "Fetch Data" });
 	await dialog.getByRole("textbox", { name: "Title" }).fill("Desk");
 	await dialog.getByRole("spinbutton", { name: "Order number" }).last().fill("1010");
 	await button(dialog, "Fetch").click();
-	await expect(page.getByText("Orders: 3", { exact: true })).toBeVisible();
-	await button(page, "Update").click();
-	await expect(page.getByText("Orders: 3", { exact: true })).toBeVisible();
-	await button(page, "Reset").click();
+	const chosen = /Order number up to 1010, Title contains "Desk".*Synced\D*3\D/;
+	await expect(stored(page, "Orders")).toContainText(chosen);
+	await button(page, "Sync Now").click();
+	await expect(stored(page, "Orders")).toContainText(chosen);
+	await page.reload(); // the choice stays, also when the app loads its data by itself
+	await expect(stored(page, "Orders")).toContainText(chosen);
+	await navigate(page, "Orders");
+	await expect(page.getByText("Orders (3)")).toBeVisible();
+	await navigate(page, "Offline Data");
+	await button(page, "Remove Offline Data").click();
 	await button(page, "Remove").click();
-	await expect(page.getByText(/· No offline data$/)).toBeVisible();
+	await expect(stored(page, "Orders")).toContainText("Not loaded yet");
+	await expect(stored(page, "Items")).toHaveCount(0);
 });
 
-test("a failed fetch says why", async ({ page }) => {
+test("a failed sync says why", async ({ page }) => {
 	await page.goto("/app/index.html");
-	await expect(page.getByText("Orders (47)")).toBeVisible();
+	await loaded(page);
 	await cutServer(page);
-	await button(page, "Fetch").click();
+	await button(page, "Sync Now").click();
 	await expect(page.getByRole("alertdialog", { name: "Error" })).toContainText("The server cannot be reached");
 });
 
