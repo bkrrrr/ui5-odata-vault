@@ -11,7 +11,7 @@ sap.ui.define([
 
 	/** The data has changed: every model of the app reads it again */
 	const refresh = () => {
-		const app = Component.registry.filter((c) => c.isA("shop.orders.Component"))[0];
+		const app = Component.getComponentById("orders");
 		for (const name of [undefined, "stock"]) {
 			app.getModel(name).refresh();
 		}

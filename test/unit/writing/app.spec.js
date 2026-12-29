@@ -81,8 +81,8 @@ test("the services come from the manifest: both models work offline", async ({ p
 	await context.setOffline(true);
 	await button(page, "Changes (0)").click(); // the dialog works without changes too
 	await button(page.getByRole("dialog", { name: "Unsent Changes" }), "Close").click();
-	await page.evaluate(() => globalThis.sap.ui.require("sap/ui/core/Component").registry
-		.filter((c) => c.isA("shop.orders.Component"))[0].getModel("stock").refresh());
+	await page.evaluate(() => globalThis.sap.ui.require("sap/ui/core/Component")
+		.getComponentById("orders").getModel("stock").refresh());
 	await expect(stock).toHaveCount(3);
 	await expect(stock.first()).toContainText("Part 0");
 });
