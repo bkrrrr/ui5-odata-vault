@@ -1,7 +1,7 @@
 // How many changes are not sent yet; a press lists them, and lets a person decide about conflicts.
 sap.ui.define([
-	"sap/m/ButtonRenderer", "./ChangesDialog", "./Vault", "./VaultButton"
-], (ButtonRenderer, ChangesDialog, Vault, VaultButton) => {
+	"sap/m/ButtonRenderer", "./Vault", "./VaultButton"
+], (ButtonRenderer, Vault, VaultButton) => {
 	"use strict";
 
 	/**
@@ -31,7 +31,7 @@ sap.ui.define([
 		},
 
 		start() {
-			ChangesDialog.open(this);
+			return this.openDialog("Changes");
 		}
 	});
 });

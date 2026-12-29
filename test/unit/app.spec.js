@@ -1,12 +1,9 @@
 // The test app in a browser: its views and controller know nothing of the vault.
 import { expect, test } from "@playwright/test";
+import { button, cutServer, goOffline } from "./page.js";
 
-const rows = (page) => page.locator("[id$='orders--orders'] tbody tr.sapMListTblRow");
+const rows = (page) => page.locator("[id$='orders--table'] tbody tr.sapMListTblRow");
 const numbers = async (page) => (await rows(page).locator("td:nth-child(2)").allInnerTexts()).map((t) => t.trim());
-const button = (page, name) => page.getByRole("button", { name, exact: true });
-
-/** The server is gone, but the app's own files still come (in a packaged app they are on the device) */
-const cutServer = (page) => page.route("**/odata/v4/**", (route) => route.abort("connectionrefused"));
 
 async function fetchOrders(page) {
 	await button(page, "Fetch").click();
@@ -22,13 +19,13 @@ for (const file of ["plain.html", "index.html"]) {
 	});
 }
 
-test("offline: list, filter, sort, more rows and a detail page from the stored data", async ({ page, context }) => {
+test("offline: list, filter, sort, more rows and a detail page from the stored data", async ({ page }) => {
 	const errors = [];
 	page.on("pageerror", (e) => errors.push(e.message));
 	await page.goto("/app/index.html");
 	await expect(page.getByText("Orders (47)")).toBeVisible();
 	await fetchOrders(page);
-	await context.setOffline(true);
+	await goOffline(page);
 	await expect(page.getByText(/^Offline · Data from /)).toBeVisible();
 
 	await page.getByRole("searchbox").fill("esk");
@@ -43,8 +40,8 @@ test("offline: list, filter, sort, more rows and a detail page from the stored d
 	await expect.poll(() => numbers(page)).toHaveLength(20);
 
 	await rows(page).filter({ hasText: "1043" }).click();
-	await expect(page.getByText("Customer E, Århus")).toBeVisible();
-	await expect(page.locator("[id$='--items'] li")).toHaveCount(3);
+	await expect(page.getByText("Århus")).toBeVisible();
+	await expect(page.locator("[id$='order--items'] tbody tr.sapMListTblRow")).toHaveCount(3);
 	expect(errors).toEqual([]);
 });
 

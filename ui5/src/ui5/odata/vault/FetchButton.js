@@ -38,25 +38,18 @@ sap.ui.define(["sap/m/ButtonRenderer", "./VaultButton", "./Vault"], (ButtonRende
 			}
 			this.setBusy(true);
 			try {
-				const [FilterDialog, vault] = await Promise.all([this._loadDialog(), Vault.ready()]);
-				const wanted = this.getFilterFields();
+				const vault = await Vault.ready();
 				const fields = await vault.fields(this.getEntitySet(), this.getService() || undefined);
-				const offered = wanted.length
+				const wanted = this.getFilterFields();
+				await this.openDialog("Filter", wanted.length
 					? wanted.map((name) => fields.find((f) => f.name === name)).filter(Boolean)
-					: fields;
-				FilterDialog.open(this, offered, (filter) => this.run(filter));
+					: fields);
 			} catch (error) {
 				await this.run(() => Promise.reject(error)); // shown like any other failure
 			} finally {
 				this.setBusy(false);
 			}
 			return undefined;
-		},
-
-		_loadDialog() {
-			return new Promise((resolve, reject) => {
-				sap.ui.require(["ui5/odata/vault/FilterDialog"], resolve, reject);
-			});
 		},
 
 		work(vault, chosen = "") {

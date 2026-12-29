@@ -3,27 +3,112 @@
 	"sap.app": {
 		"id": "shop.orders",
 		"type": "application",
-		"title": "Orders",
-		"applicationVersion": { "version": "1.0.0" },
+		"title": "{{appTitle}}",
+		"applicationVersion": {
+			"version": "1.0.0"
+		},
 		"dataSources": {
-			"mainService": { "uri": "/odata/v4/orders/", "type": "OData", "settings": { "odataVersion": "4.0" } },
-			"stockService": { "uri": "/odata/v4/stock/", "type": "OData", "settings": { "odataVersion": "4.0" } }
+			"mainService": {
+				"uri": "/odata/v4/orders/",
+				"type": "OData",
+				"settings": {
+					"odataVersion": "4.0"
+				}
+			},
+			"stockService": {
+				"uri": "/odata/v4/stock/",
+				"type": "OData",
+				"settings": {
+					"odataVersion": "4.0"
+				}
+			}
+		},
+		"i18n": {
+			"bundleUrl": "i18n/i18n.properties",
+			"supportedLocales": [
+				""
+			],
+			"fallbackLocale": ""
 		}
 	},
 	"sap.ui5": {
-		"dependencies": { "minUI5Version": "1.136.0", "libs": { "sap.m": {} } },
-		"contentDensities": { "compact": true, "cozy": true },
+		"dependencies": {
+			"minUI5Version": "1.136.0",
+			"libs": {
+				"sap.m": {},
+				"sap.ui.layout": {}
+			}
+		},
+		"contentDensities": {
+			"compact": true,
+			"cozy": true
+		},
 		"models": {
+			"i18n": {
+				"type": "sap.ui.model.resource.ResourceModel",
+				"settings": {
+					"bundleName": "shop.orders.i18n.i18n",
+					"supportedLocales": [
+						""
+					],
+					"fallbackLocale": ""
+				}
+			},
 			"": {
 				"dataSource": "mainService",
 				"preload": true,
-				"settings": { "autoExpandSelect": true, "earlyRequests": true, "operationMode": "Server" }
+				"settings": {
+					"autoExpandSelect": true,
+					"earlyRequests": true,
+					"operationMode": "Server"
+				}
 			},
 			"stock": {
 				"dataSource": "stockService",
-				"settings": { "autoExpandSelect": true, "operationMode": "Server" }
+				"settings": {
+					"autoExpandSelect": true,
+					"operationMode": "Server"
+				}
 			}
 		},
-		"rootView": { "viewName": "shop.orders.view.Orders", "type": "XML", "id": "orders" }
+		"rootView": {
+			"viewName": "shop.orders.view.App",
+			"type": "XML",
+			"id": "app"
+		},
+		"routing": {
+			"config": {
+				"routerClass": "sap.m.routing.Router",
+				"type": "View",
+				"viewType": "XML",
+				"path": "shop.orders.view",
+				"controlId": "app",
+				"controlAggregation": "pages"
+			},
+			"routes": [
+				{
+					"name": "orders",
+					"pattern": "",
+					"target": "orders"
+				},
+				{
+					"name": "order",
+					"pattern": "orders/{id}",
+					"target": "order"
+				}
+			],
+			"targets": {
+				"orders": {
+					"id": "orders",
+					"name": "Orders",
+					"level": 1
+				},
+				"order": {
+					"id": "order",
+					"name": "Order",
+					"level": 2
+				}
+			}
+		}
 	}
 }

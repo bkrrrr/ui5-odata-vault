@@ -1,64 +1,53 @@
-<mvc:View xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:core="sap.ui.core"
-	core:require="{ Int32: 'sap/ui/model/odata/type/Int32' }" controllerName="shop.orders.controller.Orders" displayBlock="true">
-	<App id="app">
-		<Page id="list" title="Orders">
-			<Table id="orders" growing="true" growingThreshold="10" items="{
-					path: '/Orders', parameters: { $count: true }, sorter: { path: 'number' }
-				}">
-				<headerToolbar>
-					<OverflowToolbar>
-						<Title id="count" text="Orders ({headerContext>$count})"/>
-						<ToolbarSpacer/>
-						<SearchField id="search" width="15rem" search=".onFilter"/>
-						<Select id="status" change=".onFilter" tooltip="Status">
-							<core:Item key="" text="All"/>
-							<core:Item key="O" text="Open"/>
-							<core:Item key="A" text="Accepted"/>
-						</Select>
-						<Button id="create" text="Create" press=".onCreate"/>
-						<Button id="sort" icon="sap-icon://sort" tooltip="Sort by total" press=".onSort"/>
-					</OverflowToolbar>
-				</headerToolbar>
-				<columns>
-					<Column><Text text="Number"/></Column>
-					<Column><Text text="Title"/></Column>
-					<Column><Text text="Customer"/></Column>
-					<Column hAlign="End"><Text text="Total"/></Column>
-				</columns>
-				<items>
-					<ColumnListItem type="Navigation" press=".onOpen">
-						<Text text="{ path: 'number', type: 'Int32', formatOptions: { groupingEnabled: false } }"/>
-						<Text text="{title}"/>
-						<Text text="{customer/name}"/>
-						<Text text="{total}"/>
-					</ColumnListItem>
-				</items>
-			</Table>
-			<Table id="stock" headerText="Stock" items="{
-					path: 'stock>/Stock', filters: { path: 'warehouse', operator: 'EQ', value1: 'A' }, sorter: { path: 'product' }
-				}">
-				<columns>
-					<Column><Text text="Product"/></Column>
-					<Column hAlign="End"><Text text="Amount"/></Column>
-				</columns>
-				<items>
-					<ColumnListItem>
-						<Text text="{stock>product}"/>
-						<Text text="{stock>amount}"/>
-					</ColumnListItem>
-				</items>
-			</Table>
-		</Page>
-		<Page id="detail" title="{title}" showNavButton="true" navButtonPress=".onBack">
-			<headerContent>
-				<Button id="delete" text="Delete" press=".onDelete"/>
-			</headerContent>
-			<Label text="Title" labelFor="title"/>
-			<Input id="title" value="{title}"/>
-			<ObjectStatus title="Customer" text="{customer/name}, {customer/city}"/>
-			<List id="items" headerText="Items" items="{ path: 'items', sorter: { path: 'position' } }">
-				<StandardListItem title="{product}" info="{quantity}"/>
-			</List>
-		</Page>
-	</App>
+<mvc:View xmlns="sap.m" xmlns:core="sap.ui.core" xmlns:mvc="sap.ui.core.mvc"
+	core:require="{ Int32: 'sap/ui/model/odata/type/Int32', Int64: 'sap/ui/model/odata/type/Int64',
+		 formatMessage: 'sap/base/strings/formatMessage' }"
+	controllerName="shop.orders.controller.Orders" displayBlock="true">
+	<Page title="{i18n>appTitle}" class="sapUiResponsivePadding--header">
+		<Table id="table" class="sapUiResponsiveMargin" width="auto" growing="true" growingThreshold="10" items="{
+				path: '/Orders', parameters: { $count: true }, sorter: { path: 'number' }
+			}">
+			<headerToolbar>
+				<OverflowToolbar>
+					<Title id="count" text="{ parts: ['i18n>ordersCount', { path: 'header>$count', type: 'Int64' }], formatter: 'formatMessage' }"/>
+					<ToolbarSpacer/>
+					<SearchField id="search" width="15rem" search=".onFilter"/>
+					<Select id="status" change=".onFilter" tooltip="{i18n>status}">
+						<core:Item key="" text="{i18n>statusAll}"/>
+						<core:Item key="O" text="{i18n>statusOpen}"/>
+						<core:Item key="A" text="{i18n>statusAccepted}"/>
+					</Select>
+					<Button id="create" text="{i18n>create}" type="Transparent" press=".onCreate"/>
+					<Button id="sort" icon="sap-icon://sort" type="Transparent" tooltip="{i18n>sortByTotal}" press=".onSort"/>
+				</OverflowToolbar>
+			</headerToolbar>
+			<columns>
+				<Column width="6rem"><Text text="{i18n>number}"/></Column>
+				<Column><Text text="{i18n>title}"/></Column>
+				<Column minScreenWidth="Tablet" demandPopin="true"><Text text="{i18n>customer}"/></Column>
+				<Column hAlign="End"><Text text="{i18n>total}"/></Column>
+			</columns>
+			<items>
+				<ColumnListItem type="Navigation" press=".onOpen">
+					<Text text="{ path: 'number', type: 'Int32', formatOptions: { groupingEnabled: false } }"/>
+					<Text text="{title}"/>
+					<Text text="{customer/name}"/>
+					<Text text="{total}"/>
+				</ColumnListItem>
+			</items>
+		</Table>
+		<Table id="stock" class="sapUiResponsiveMargin" width="auto" headerText="{i18n>stock}" items="{
+				path: 'stock>/Stock', filters: { path: 'warehouse', operator: 'EQ', value1: 'A' }, sorter: { path: 'product' }
+			}">
+			<columns>
+				<Column><Text text="{i18n>product}"/></Column>
+				<Column hAlign="End"><Text text="{i18n>amount}"/></Column>
+			</columns>
+			<items>
+				<ColumnListItem>
+					<Text text="{stock>product}"/>
+					<Text text="{stock>amount}"/>
+				</ColumnListItem>
+			</items>
+		</Table>
+	</Page>
 </mvc:View>

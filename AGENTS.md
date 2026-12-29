@@ -4,14 +4,16 @@ Offline data for UI5 apps, and a recorder for the OData data an app reads.
 
 - `src/record/` (recorder) and `src/vault/` (offline data): ES modules for Node and browsers, no dependencies.
 - `ui5/src/`: the UI5 library `ui5.odata.vault`. Its `core.js` is `src/vault` in one file, made by `npm run build`.
-- `test/app/`: a CAP service with a UI5 app. The app's views and controller must not know about the vault.
+- `test/app/`: a CAP service with a UI5 app, `shop.orders`, that must not know about the vault. `offline/` is a second
+  component around it with the vault's controls.
 
 ## Rules
 
 - OpenUI5 only, nothing that needs SAPUI5. No login code.
 - Unsupported OData gives a clear error, never a wrong result. The engine answers like the server: add each new query
   to the list in `test/unit/engine.spec.js`, which compares both.
-- Controls: `sap.m` only, no custom CSS, texts in English and German.
+- UI5: views and dialogs in XML (views, fragments), logic in their controllers, no controls built in JavaScript, no
+  custom CSS. Library texts in English and German.
 - `test/unit/traffic/`: real traffic of a test system with sample data.
 
 ```sh

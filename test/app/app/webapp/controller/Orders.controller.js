@@ -6,38 +6,41 @@ sap.ui.define([
 
 	return Controller.extend("shop.orders.controller.Orders", {
 		onInit() {
-			const title = this.byId("count");
-			this.getOwnerComponent().getModel().getMetaModel().requestObject("/").then(() => {
-				const header = this.byId("orders").getBinding("items").getHeaderContext();
-				title.setBindingContext(header, "headerContext");
-				title.setModel(this.getOwnerComponent().getModel(), "headerContext");
+			const component = this.getOwnerComponent(), title = this.byId("count");
+			title.setModel(component.getModel(), "header");
+			component.getRouter().getRoute("orders").attachPatternMatched(() => {
+				if (title.getBindingContext("header")) {
+					this._orders().refresh(); // back from an order that may have changed
+				} else {
+					title.setBindingContext(this._orders().getHeaderContext(), "header");
+				}
 			});
 		},
+
 		onFilter() {
 			const search = this.byId("search").getValue(), status = this.byId("status").getSelectedKey();
-			this.byId("orders").getBinding("items").filter([
+			this._orders().filter([
 				search && new Filter("title", FilterOperator.Contains, search),
 				status && new Filter("status", FilterOperator.EQ, status)
 			].filter(Boolean));
 		},
+
 		onSort() {
-			this.byId("orders").getBinding("items").sort([new Sorter("total", true), new Sorter("number")]);
+			this._orders().sort([new Sorter("total", true), new Sorter("number")]);
 		},
-		onOpen(event) {
-			this.byId("detail").setBindingContext(event.getSource().getBindingContext());
-			this.byId("app").to(this.byId("detail"));
-		},
+
 		onCreate() {
-			this.byId("orders").getBinding("items").create({ number: 2000, title: "New order", status: "O" });
+			const title = this.getOwnerComponent().getModel("i18n").getResourceBundle().getText("newOrder");
+			this._orders().create({ number: 2000, title, status: "O" });
 		},
-		async onDelete() {
-			const order = this.byId("detail").getBindingContext();
-			this.byId("app").back();
-			this.byId("detail").setBindingContext(null);
-			await order.delete();
+
+		onOpen(event) {
+			const id = event.getSource().getBindingContext().getProperty("ID");
+			this.getOwnerComponent().getRouter().navTo("order", { id });
 		},
-		onBack() {
-			this.byId("app").back();
+
+		_orders() {
+			return this.byId("table").getBinding("items");
 		}
 	});
 });
