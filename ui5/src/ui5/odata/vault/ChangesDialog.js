@@ -29,13 +29,13 @@ sap.ui.define([
 			: text("field", [label, show(mine)]);
 	}
 
-	/** The buttons of a change: [text, choice, type] */
+	/** The buttons of a change: [text, choice] */
 	function choices({ state, deleted }) {
-		const drop = [text(state === "conflict" ? "takeServer" : "discard"), "server", ButtonType.Default];
+		const drop = [text(state === "conflict" ? "takeServer" : "discard"), "server"];
 		if (state === "pending" || deleted) {
 			return [drop];
 		}
-		return [[text(state === "conflict" ? "keepMine" : "sendAgain"), "mine", ButtonType.Emphasized], drop];
+		return [[text(state === "conflict" ? "keepMine" : "sendAgain"), "mine"], drop];
 	}
 
 	function item(change, decide) {
@@ -50,8 +50,10 @@ sap.ui.define([
 					new FlexBox({
 						justifyContent: FlexJustifyContent.End,
 						wrap: FlexWrap.Wrap,
-						items: choices(change).map(([label, choice, type]) =>
-							new Button({ text: label, type, press: () => decide(change.id, choice) }))
+						columnGap: "0.5rem",
+						rowGap: "0.5rem",
+						items: choices(change).map(([label, choice]) =>
+							new Button({ text: label, press: () => decide(change.id, choice) }))
 					})
 				]
 			}).addStyleClass("sapUiSmallMargin")

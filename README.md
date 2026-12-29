@@ -2,11 +2,11 @@
 
 Two things for UI5 apps with OData:
 
-- **Offline data:** keep chosen OData V4 data on the device. While the server cannot be reached, the app reads, filters
-  and sorts it as before. Made for apps packaged with [Capacitor](https://capacitorjs.com), works in a browser too.
+- **Offline data:** keep chosen OData V4 data on the device. While the server cannot be reached, the app reads, filters,
+  sorts and changes it as before; the changes are sent later. Made for apps packaged with [Capacitor](https://capacitorjs.com), works in a browser too.
 - **Recording:** the data an app reads becomes files for a mock server.
 
-Early version. Offline data is read-only for now; writing and syncing, and OData V2, come next.
+Early version. OData V2 comes next.
 
 ## Offline data
 
@@ -30,18 +30,20 @@ UI5 Tooling finds the library `ui5.odata.vault` in it. Add it to your `manifest.
 // init.js
 sap.ui.define(["ui5/odata/vault/Vault"], (Vault) => {
 	"use strict";
-	Vault.start({ services: ["/odata/v4/orders/"] });   // as in the manifest; absolute in a packaged app
-	sap.ui.require(["sap/ui/core/ComponentSupport"]);
+	Vault.start({ component: "my.app" }).finally(() => {
+		sap.ui.require(["sap/ui/core/ComponentSupport"]);   // the app, as before
+	});
 });
 ```
 
 | Option | |
 |---|---|
-| `services` | the V4 services' addresses |
-| `mode` | `"auto"` (default): the stored data only while the server cannot be reached. `"local"`: always, for what is stored |
+| `component` | your component's name: all OData V4 data sources of its `manifest.json` are used, one or many |
+| `services` | or their addresses: `["https://my.server/odata/v4/orders/"]` |
+| `mode` | `"auto"` (default): the stored data only while the server cannot be reached. `"local"`: always, for what is stored; changes wait for a sync |
 | `headers` | a function that returns headers for the vault's own requests, for example an `Authorization` |
 | `name` | the database's name, if several apps share an origin |
-| `store` | your own store: `{ all, write, close }`, see [memory.js](src/vault/store/memory.js) |
+| `store` | another place for the data, see [Where the data is](#where-the-data-is) |
 
 ### Fetch, update, reset
 
@@ -49,13 +51,37 @@ sap.ui.define(["ui5/odata/vault/Vault"], (Vault) => {
 const vault = await Vault.ready();
 await vault.fetch("Orders", { filter: "status eq 'O'", expand: "items,customer" });
 await vault.update();   // everything again that was fetched
-await vault.reset();    // removes it
+await vault.reset();    // removes it; fails while changes are unsent, unless { force: true }
 ```
 
 Fetching a set again replaces what was fetched before. With a `name`, several selections of one set are kept.
 
+If several services have a set of that name, say which: `{ service: "/odata/v4/stock/" }`.
+
 Expand what your app shows together with the rows: what was never fetched cannot be shown offline. The app then gets
 an error that names it, not an empty list.
+
+### Change and sync
+
+While the server cannot be reached, creating, changing and deleting works on the stored data and is put on a list.
+`sync()` sends the list, for all services, then loads everything again:
+
+```js
+const { sent, open } = await vault.sync();
+```
+
+- **While changes wait**, the app sees the stored data with them, also when it is online again.
+- **Conflicts:** if someone else changed or deleted the record, your change is not sent. It waits for a decision:
+  `vault.resolve(id, "mine")` or `vault.resolve(id, "server")`. Everything else is sent. This needs ETags; without
+  them the server cannot tell, and the last change wins.
+- **Refused changes** stay on the list with the server's message. Correct the record, or drop the change.
+- **New records** with a GUID key keep the key made on the device. Other keys are made up (large negative numbers, or
+  `$new-…`) until the server gives the real one, which then replaces it everywhere.
+- **If the connection breaks** while a change is being sent, the next sync asks the server whether it arrived. If
+  nobody can tell, the change is marked "unclear" and never sent again unasked.
+- A `$batch` change set stays together: all of it is done or none.
+
+After a sync, refresh your models (`model.refresh()`), for example in the button's `done` event.
 
 ### Controls
 
@@ -67,24 +93,42 @@ Optional, plain `sap.m` buttons and texts:
 	<v:FetchButton entitySet="Orders" expand="items,customer" done=".onRefresh"/>
 	<v:FetchButton text="Fetch with Filter" entitySet="Orders" filterDialog="true" filterFields="title,status,dueOn"/>
 	<v:UpdateButton/>
+	<v:ChangesButton/>
+	<v:SyncButton done=".onRefresh"/>
 	<v:ResetButton/>
 </OverflowToolbar>
 ```
 
-For your own, `Vault.getModel()` is a JSON model with `online`, `busy`, `lastFetch` (how old the oldest data is) and
-`sets` (`set`, `filter`, `rows`, `fetchedAt`).
+**Sync** covers all services. If a change needs a decision, it opens the list of changes, which **Changes** also shows.
+
+For your own, `Vault.getModel()` is a JSON model with `online`, `busy`, `lastFetch` (how old the oldest data is),
+`sets` (`set`, `filter`, `rows`, `fetchedAt`), `pending` and `conflicts` (numbers) and `changes` (`id`, `set`, `title`,
+`kind`, `state`, `message`, `fields`).
 
 ### What works offline
 
 - `$filter` (comparisons, `and`, `or`, `not`, `in`, `any`, `all`, text and date functions, fields of other sets),
   `$orderby`, `$top`, `$skip`, `$count`, `$select`, `$expand`, `$search` (words and phrases), `$batch`
+- `POST`, `PATCH`, `DELETE`, new records with their items (deep create)
 - Anything else, for example `$apply`, functions and actions, gets an error that names it, never a wrong result
 - Text is sorted by character code, as most databases do. A server with a language's own order sorts differently
 
+### Where the data is
+
+In a browser, in IndexedDB. iOS may delete that when the device runs low on storage, so a packaged app should have the
+plugin [@capacitor-community/sqlite](https://github.com/capacitor-community/sqlite); if it is there, it is used:
+
+```sh
+npm install @capacitor-community/sqlite && npx cap sync
+```
+
+**The data is stored unencrypted.** Fetch only what may lie on the device, and call `reset()` when a user signs out.
+The plugin can encrypt: give it a secret, then `store: sqliteStore("my-app", { encrypted: true })`, from
+`ui5/odata/vault/core`. Your own store is an object `{ all, write, close }`, see [memory.js](src/vault/store/memory.js).
+
 ### Good to know
 
-- **The data is stored unencrypted.** Fetch only what may lie on the device, and call `reset()` when a user signs out.
-- It is kept in IndexedDB, which iOS may delete when the device runs low on storage.
+- Not possible offline: file uploads, `PUT`, `@odata.bind`, and Fiori elements' drafts.
 - All stored rows are held in memory. Thousands are fine; do not fetch a whole system.
 - The app's own files must be on the device: Capacitor does that, a plain web page does not.
 - Requests of a packaged app go to another origin: allow it on the server (CORS), or turn on Capacitor's `CapacitorHttp`.

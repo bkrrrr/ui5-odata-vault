@@ -320,6 +320,8 @@ test("what cannot be done offline says so and changes nothing", async ({ baseURL
 		[400, "POST", "Orders", { nothing: 1 }], [404, "PATCH", `Orders(${guid(9, 9)})`, { title: "x" }],
 		[409, "POST", "Orders", { ID: FIRST }], [501, "POST", "Orders", { "customer@odata.bind": "Customers(1)" }]
 	];
-	for (const [status, ...request] of tries) expect([request, (await send(...request)).status]).toEqual([request, status]);
+	for (const [status, ...request] of tries) {
+		expect((await send(...request)).status, request.join(" ")).toBe(status);
+	}
 	expect(vault.state.pending).toBe(0);
 });
