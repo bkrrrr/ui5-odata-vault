@@ -18,6 +18,7 @@
     "sapui5",
     "odata",
     "offline",
+    "pwa",
     "capacitor",
     "recorder",
     "mock data"

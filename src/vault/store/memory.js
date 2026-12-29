@@ -2,12 +2,16 @@
 //   all()                  every [key, value]
 //   write(puts, deletes)   all of it or nothing: [key, value][] and key[]
 //   close()
+// One that several windows share at the same time has three more, see indexeddb.js.
 
 /**
  * @typedef {object} Store
  * @property {() => Promise<[string, any][]>} all
  * @property {(puts: [string, any][], deletes: string[]) => Promise<void>} write
  * @property {() => void} close
+ * @property {<T>(work: () => Promise<T>) => Promise<T>} [exclusive]  runs it while no other window works on the store
+ * @property {() => Promise<boolean>} [isStale]  whether another window wrote since the last all() or write()
+ * @property {(listener: () => void) => void} [onWrite]  calls back when another window wrote
  */
 
 /** Keeps nothing after a reload: for tests. @returns {Store} */

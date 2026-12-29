@@ -10,6 +10,7 @@ Offline data for UI5 apps, and a recorder for the OData data an app reads.
 
 ## Rules
 
+- Target neutral: browser, PWA and packaged apps are equal. What only one of them has goes into a store or stays out.
 - OpenUI5 only, nothing that needs SAPUI5. No login code.
 - Unsupported OData gives a clear error, never a wrong result. The engine answers like the server: add each new query
   to the list in `test/unit/engine.spec.js` (V2: `v2.spec.js`), which compares both.
