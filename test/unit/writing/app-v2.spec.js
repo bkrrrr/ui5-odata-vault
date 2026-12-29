@@ -1,6 +1,6 @@
 // The test app with an OData V2 model: the same vault, the same view.
 import { expect, test } from "@playwright/test";
-import { button, goOffline, goOnline, loaded, navigate, stored, tag } from "../page.js";
+import { button, chooseRecords, goOffline, goOnline, loaded, navigate, stored, tag } from "../page.js";
 
 const rows = (page) => page.locator("[id$='orders--table'] tbody tr.sapMListTblRow");
 const titleOf = (page, number) => rows(page).filter({ hasText: number }).getByRole("textbox");
@@ -11,8 +11,7 @@ test("V2: choose records, then search, change, create and delete offline; all is
 	expect((await request.post("/test/reset")).status()).toBe(204);
 	await page.goto("/app/v2.html");
 	await loaded(page);
-	await button(stored(page, "Orders"), "Choose Which Records to Keep").click();
-	const dialog = page.getByRole("dialog", { name: "Fetch Data" });
+	const dialog = await chooseRecords(page, "Orders");
 	await dialog.getByRole("spinbutton", { name: "Order number" }).last().fill("1015");
 	await button(dialog, "Fetch").click();
 	await expect(stored(page, "Orders")).toContainText(/up to 1015.*Synced\D*16\D/);

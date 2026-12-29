@@ -1,8 +1,8 @@
 <core:FragmentDefinition xmlns="sap.m" xmlns:core="sap.ui.core" xmlns:form="sap.ui.layout.form">
-	<Dialog title="{i18n>fetchTitle}" contentWidth="30rem" stretch="{device>/system/phone}" afterClose=".onAfterClose">
+	<Dialog id="filter" title="{i18n>fetchTitle}" contentWidth="60rem" stretch="{device>/system/phone}">
 		<form:Form editable="true">
 			<form:layout>
-				<form:ColumnLayout columnsM="1" columnsL="1" columnsXL="1"/>
+				<form:ColumnLayout columnsM="2" columnsL="3" columnsXL="4"/>
 			</form:layout>
 			<form:FormContainer formElements="{ path: 'filter>/fields', factory: '.createField' }"/>
 		</form:Form>
@@ -30,7 +30,7 @@
 			<Button text="{i18n>fetchAction}" type="Emphasized" press=".onFetch"/>
 		</beginButton>
 		<endButton>
-			<Button text="{i18n>cancel}" press=".onClose"/>
+			<Button text="{i18n>cancel}" press=".onCancel"/>
 		</endButton>
 	</Dialog>
 </core:FragmentDefinition>

@@ -3,14 +3,15 @@
 //   Vault.start({ component: "my.app" })   in the init module, before the component exists
 //   Vault.connect(component);              in its init: {vault>/online}, {vault>/pending}, {vault>/changes} ...
 sap.ui.define([
-	"./core", "sap/m/MessageToast", "sap/ui/core/Lib", "sap/ui/core/Manifest", "sap/ui/model/BindingMode",
-	"sap/ui/model/json/JSONModel"
-], (core, MessageToast, Library, Manifest, BindingMode, JSONModel) => {
+	"./core", "sap/m/MessageToast", "sap/ui/core/Lib", "sap/ui/core/Manifest", "sap/ui/core/library",
+	"sap/ui/model/BindingMode", "sap/ui/model/json/JSONModel"
+], (core, MessageToast, Library, Manifest, coreLibrary, BindingMode, JSONModel) => {
 	"use strict";
 
+	const { IndicationColor } = coreLibrary;
 	const model = new JSONModel({
 		online: true, busy: false, problem: null, version: 0, lastFetch: null, sets: [],
-		pending: 0, conflicts: 0, changes: []
+		pending: 0, conflicts: 0, changes: [], status: { text: "", state: "None" }
 	});
 	model.setDefaultBindingMode(BindingMode.OneWay);
 	let starting = null;
@@ -52,9 +53,24 @@ sap.ui.define([
 		}
 	}
 
+	/** For a tag: a text only when offline data needs attention */
+	function statusOf({ online, pending, conflicts }) {
+		const bundle = Library.getResourceBundleFor("ui5.odata.vault");
+		if (conflicts) {
+			return { text: bundle.getText("toDecide", [conflicts]), state: IndicationColor.Indication12 };
+		}
+		if (pending) {
+			return {
+				text: bundle.getText("unsent", [pending]),
+				state: online ? IndicationColor.Indication15 : IndicationColor.Indication13
+			};
+		}
+		return online ? { text: "", state: "None" } : { text: bundle.getText("offline"), state: IndicationColor.Indication13 };
+	}
+
 	function show(state) {
 		const before = model.getData();
-		model.setData(state);
+		model.setData({ ...state, status: statusOf(state) });
 		if (state.version !== before.version) {
 			refresh();
 		}
@@ -74,7 +90,7 @@ sap.ui.define([
 			...services ? { services } : await fromManifest(component), ...options, store: store ?? defaultStore(name)
 		});
 		vault.subscribe(show);
-		model.setData(vault.state);
+		show(vault.state);
 		return vault;
 	}
 
