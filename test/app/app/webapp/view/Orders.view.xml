@@ -1,0 +1,44 @@
+<mvc:View xmlns:mvc="sap.ui.core.mvc" xmlns="sap.m" xmlns:core="sap.ui.core"
+	core:require="{ Int32: 'sap/ui/model/odata/type/Int32' }" controllerName="shop.orders.controller.Orders" displayBlock="true">
+	<App id="app">
+		<Page id="list" title="Orders">
+			<Table id="orders" growing="true" growingThreshold="10" items="{
+					path: '/Orders', parameters: { $count: true }, sorter: { path: 'number' }
+				}">
+				<headerToolbar>
+					<OverflowToolbar>
+						<Title id="count" text="Orders ({headerContext>$count})"/>
+						<ToolbarSpacer/>
+						<SearchField id="search" width="15rem" search=".onFilter"/>
+						<Select id="status" change=".onFilter" tooltip="Status">
+							<core:Item key="" text="All"/>
+							<core:Item key="O" text="Open"/>
+							<core:Item key="A" text="Accepted"/>
+						</Select>
+						<Button id="sort" icon="sap-icon://sort" tooltip="Sort by total" press=".onSort"/>
+					</OverflowToolbar>
+				</headerToolbar>
+				<columns>
+					<Column><Text text="Number"/></Column>
+					<Column><Text text="Title"/></Column>
+					<Column><Text text="Customer"/></Column>
+					<Column hAlign="End"><Text text="Total"/></Column>
+				</columns>
+				<items>
+					<ColumnListItem type="Navigation" press=".onOpen">
+						<Text text="{ path: 'number', type: 'Int32', formatOptions: { groupingEnabled: false } }"/>
+						<Text text="{title}"/>
+						<Text text="{customer/name}"/>
+						<Text text="{total}"/>
+					</ColumnListItem>
+				</items>
+			</Table>
+		</Page>
+		<Page id="detail" title="{title}" showNavButton="true" navButtonPress=".onBack">
+			<ObjectStatus title="Customer" text="{customer/name}, {customer/city}"/>
+			<List id="items" headerText="Items" items="{ path: 'items', sorter: { path: 'position' } }">
+				<StandardListItem title="{product}" info="{quantity}"/>
+			</List>
+		</Page>
+	</App>
+</mvc:View>

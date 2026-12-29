@@ -22,7 +22,7 @@ cds.on("bootstrap", (app) => {
 		await fill();
 		response.sendStatus(204);
 	});
-	app.use("/resources", express.static(folder("../../ui5/resources")), express.static(resources));
+	app.use("/resources", express.static(folder("../../ui5/src")), express.static(resources));
 	app.use("/src", express.static(folder("../../src")));
 	app.use("/app", express.static(folder("app/webapp")));
 });
