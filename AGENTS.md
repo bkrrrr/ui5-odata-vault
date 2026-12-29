@@ -22,6 +22,8 @@ Offline data for UI5 apps, and a recorder for the OData data an app reads.
   footer, tables with a title, a row opens a page of its own. Texts for people, no technical paths.
 - UI5: one list per page; views and dialogs in XML (views, fragments), logic in their controllers, no controls built in JavaScript, no
   custom CSS. Library texts in English and German.
+- What a person does in the app is tested with features (`test/features/`) and the steps of `ui5-playwright-gherkin`. Own
+  steps (`test/steps/`) only for the network and the server; no CSS selectors.
 - `test/unit/traffic/`: real traffic of a test system with sample data.
 
 ```sh

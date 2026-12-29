@@ -2,7 +2,7 @@ import js from "@eslint/js";
 import globals from "globals";
 
 export default [
-	{ ignores: ["node_modules/", "types/", "playwright-report/", "test-results/", "ui5/src/ui5/odata/vault/core.js"] },
+	{ ignores: ["node_modules/", ".features-gen/", "types/", "playwright-report/", "test-results/", "ui5/src/ui5/odata/vault/core.js"] },
 	js.configs.recommended,
 	{
 		files: ["**/*.js"],
@@ -24,6 +24,6 @@ export default [
 	{
 		// functions passed to page.evaluate() run in the page
 		files: ["test/unit/**/*.js"],
-		languageOptions: { globals: { ...globals.node, document: "readonly", sap: "readonly", XMLHttpRequest: "readonly" } }
+		languageOptions: { globals: { ...globals.node, document: "readonly", XMLHttpRequest: "readonly" } }
 	}
 ];
