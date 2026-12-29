@@ -5,7 +5,7 @@ sap.ui.define(["sap/ui/Device", "sap/ui/core/mvc/Controller"], (Device, Controll
 		onInit() {
 			this.getOwnerComponent().getRouter().attachRouteMatched((event) => {
 				const name = event.getParameter("name");
-				this.byId("navigation").setSelectedKey(name);
+				this.byId("navigation").setSelectedKey(name === "offlineChange" ? "offlineData" : name);
 				if (Device.system.phone) {
 					this.byId("toolPage").setSideExpanded(false); // it covers the page
 				}

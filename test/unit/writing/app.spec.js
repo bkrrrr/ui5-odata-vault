@@ -1,9 +1,10 @@
 // Writing in the test app, offline and back again: the changes are sent by themselves.
 import { expect, test } from "@playwright/test";
-import { button, cutServer, goOffline, goOnline, loaded, navigate, stored, tag } from "../page.js";
+import { button, cutServer, goOffline, goOnline, loaded, navigate, stored, tab, tag, unsent } from "../page.js";
 
 const row = (page, text) => page.locator("[id$='orders--table'] tbody tr.sapMListTblRow").filter({ hasText: text });
 const title = (page) => page.getByRole("textbox", { name: "Title" });
+const field = (page, name) => page.locator("[id$='offlineChange--fields'] tbody tr.sapMListTblRow").filter({ hasText: name });
 const FIRST = "/odata/v4/orders/Orders(00000001-0000-4000-8000-000000000002)";
 
 test.beforeEach(async ({ page, request }) => {
@@ -20,7 +21,6 @@ async function changeTitle(page, number, text) {
 	await title(page).press("Enter");
 }
 const back = (page) => button(page, "Back").click();
-const changes = (page) => page.getByRole("tab", { name: /Unsent Changes/ }).click();
 
 test("create, change and delete offline, reload the page, and all is sent once online", async ({ page, request }) => {
 	const errors = [];
@@ -42,21 +42,21 @@ test("create, change and delete offline, reload the page, and all is sent once o
 	await expect(row(page, "Changed offline")).toHaveCount(1);
 	await navigate(page, "Offline Data");
 	await expect(stored(page, "Orders")).toContainText("3 not sent");
-	await changes(page);
-	const list = page.getByRole("tabpanel");
-	await expect(list.getByRole("listitem")).toHaveCount(3);
-	await expect(list.getByRole("heading", { name: "New: New order (Orders)" })).toBeVisible();
-	await expect(list.getByText("Title: Changed offline", { exact: true })).toBeVisible();
+	await tab(page, "Changes");
+	await expect(unsent(page)).toHaveCount(3);
+	await expect(unsent(page).filter({ hasText: "New order" })).toContainText(/Orders.*Created.*Not sent yet/);
+	await unsent(page).filter({ hasText: "Changed offline" }).click();
+	await expect(field(page, "Title")).toHaveText(/Title\s*Changed offline\s*desk lamp/);
 
-	await goOnline(page);
-	await expect(list.getByText("All changes are sent")).toBeVisible();
+	await goOnline(page); // the change on the page is sent: back to the list
+	await expect(page.getByText("All changes are sent")).toBeVisible();
 	await expect(tag(page)).toBeHidden();
 	const { value } = await (await request.get("/odata/v4/orders/Orders?$filter=number in (1001,1002,2000)&$orderby=number")).json();
 	expect(value.map((o) => o.title)).toEqual(["Changed offline", "New order"]);
 	expect(errors).toEqual([]);
 });
 
-test("a conflict is shown, and one press decides", async ({ page, request }) => {
+test("a conflict is shown, and its page decides", async ({ page, request }) => {
 	await goOffline(page);
 	await changeTitle(page, "1001", "mine");
 	await expect(tag(page)).toHaveText("1 not sent");
@@ -66,9 +66,10 @@ test("a conflict is shown, and one press decides", async ({ page, request }) => 
 	await goOnline(page);
 	await expect(tag(page)).toHaveText("1 to decide");
 	await navigate(page, "Offline Data");
-	await expect(stored(page, "Orders")).toContainText("1 to decide");
-	await changes(page);
-	await expect(page.getByText("Title: mine (server: theirs)", { exact: true })).toBeVisible();
+	await expect(unsent(page)).toContainText("Conflict"); // the tab with the decision comes first
+	await unsent(page).click();
+	await expect(page.getByText("Someone else has changed this record in the meantime.")).toBeVisible();
+	await expect(field(page, "Title")).toHaveText(/Title\s*mine\s*theirs/);
 	await button(page, "Keep Mine").click();
 	await expect(page.getByText("All changes are sent")).toBeVisible();
 	expect((await (await request.get(FIRST)).json()).title).toBe("mine");
@@ -83,7 +84,7 @@ test("the app shows the server's value after a decision for it", async ({ page, 
 	await goOnline(page);
 	await expect(tag(page)).toHaveText("1 to decide");
 	await navigate(page, "Offline Data");
-	await changes(page);
+	await unsent(page).click();
 	await button(page, "Take the Server's").click();
 	await expect(tag(page)).toBeHidden();
 	await navigate(page, "Orders");

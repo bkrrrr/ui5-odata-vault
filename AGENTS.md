@@ -5,7 +5,7 @@ Offline data for UI5 apps, and a recorder for the OData data an app reads.
 - `src/record/` (recorder) and `src/vault/` (offline data): ES modules for Node and browsers, no dependencies.
 - `ui5/src/`: the UI5 library `ui5.odata.vault`. Its `core.js` is `src/vault` in one file, made by `npm run build`.
 - `test/app/`: a CAP service with a UI5 app, `shop.orders`. Its pages for orders and stock must not know about the vault:
-  only the manifest, `init.js`, the component, the side navigation and the page "Offline Data" do. `v2/` is an app with an
+  only the manifest, `init.js`, the component, the side navigation and the routes to "Offline Data" do. `v2/` is an app with an
   OData V2 model.
 - `src/vault/dialect/`: the stored rows and the engine are V4; `v2.js` translates requests, answers and changes.
 
@@ -15,8 +15,11 @@ Offline data for UI5 apps, and a recorder for the OData data an app reads.
 - OpenUI5 only, nothing that needs SAPUI5. No login code.
 - Unsupported OData gives a clear error, never a wrong result. The engine answers like the server: add each new query
   to the list in `test/unit/engine.spec.js` (V2: `v2.spec.js`), which compares both.
-- The vault works by itself. What a person needs to see or decide is in the view `OfflineData`, nothing in headers.
+- The vault works by itself. What a person needs to see or decide is on the pages
+  `OfflineData` and `Change`, nothing in the app's header.
 - No custom controls: standard ones, bound to the model `vault` (`busy` too, never `setBusy`).
+- Pages follow the SAP Fiori design guidelines: `DynamicPage`, actions for the page in its title, decisions in the
+  footer, tables with a title, a row opens a page of its own. Texts for people, no technical paths.
 - UI5: one list per page; views and dialogs in XML (views, fragments), logic in their controllers, no controls built in JavaScript, no
   custom CSS. Library texts in English and German.
 - `test/unit/traffic/`: real traffic of a test system with sample data.

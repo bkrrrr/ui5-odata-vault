@@ -20,6 +20,9 @@ async function open(baseURL, options) {
 	return { ...all, network, rows: () => all.vault.state.sets.map((s) => [s.name, s.rows]) };
 }
 
+/** Its turn comes after anything an event could have started */
+const queued = (vault) => expect(vault.resolve("none", "mine")).rejects.toThrow("there is no change");
+
 test.beforeEach(async ({ request }) => {
 	expect((await request.post("/test/reset")).status()).toBe(204);
 });
@@ -29,12 +32,12 @@ test("what is declared is loaded; a person's choice narrows it and survives a re
 	const first = await open(baseURL, { store: memoryStore(entries) });
 	expect(first.vault.state.sets).toMatchObject([{ name: "Orders", rows: 0, fetchedAt: null }]);
 	await expect.poll(first.rows).toEqual([["Orders", 10]]);
-	await first.vault.fetch("Orders", { filter: "number gt 1006", selection: "the last" });
+	await first.vault.fetch("Orders", { filter: "number gt 1006" });
 	expect(first.rows()).toEqual([["Orders", 3]]);
 	await first.vault.stop();
 	const second = await open(baseURL, { store: memoryStore(entries) });
 	await second.vault.update();
-	expect(second.vault.state.sets).toMatchObject([{ rows: 3, selection: "the last" }]);
+	expect(second.vault.state.sets).toMatchObject([{ rows: 3, filter: "(number lt 1010) and (number gt 1006)" }]);
 	await second.vault.stop();
 	// a new version of the app wants something else
 	const third = await open(baseURL, { store: memoryStore(entries), keep: [{ set: "Orders", filter: "number lt 1005" }] });
@@ -65,7 +68,7 @@ test("changes are sent once online; what the server refuses is not sent again an
 	await expect.poll(() => vault.state.busy).toBe(false);
 	const sent = scope.sent.length;
 	network(true);
-	await vault.fields("Orders"); // its turn comes after anything the event could have started
+	await queued(vault);
 	expect(scope.sent).toHaveLength(sent);
 	await vault.resolve(vault.state.changes[0].id, "mine");
 	await expect.poll(() => vault.state.pending).toBe(0);
@@ -79,7 +82,7 @@ test("mode local loads by itself, but changes wait for a sync", async ({ baseURL
 	await expect.poll(rows).toEqual([["Orders", 10]]);
 	await send("PATCH", FIRST, { title: "mine" });
 	network(true);
-	await vault.fields("Orders");
+	await queued(vault);
 	expect(vault.state.pending).toBe(1);
 	expect(await vault.sync()).toEqual({ sent: 1, open: 0 });
 	await vault.stop();

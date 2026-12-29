@@ -28,7 +28,6 @@ const REACH_TIMEOUT = 5000;
  * @property {string} set
  * @property {string} [filter]
  * @property {string} [expand]
- * @property {string} [selection]  the filter in words
  * @property {string} [declared]  the Keep it comes from, to notice when the app changes that
  * @property {string} fetchedAt  when, ISO
  *
@@ -66,7 +65,6 @@ const REACH_TIMEOUT = 5000;
  * @property {string} set
  * @property {string} filter
  * @property {string} expand
- * @property {string} selection  the filter in words
  * @property {string} with  the set it came with ($expand); empty: it was fetched itself
  * @property {number} rows
  * @property {string | null} fetchedAt  null: not loaded yet
@@ -396,17 +394,16 @@ export class Vault {
 	 * @param {string} set
 	 * @param {object} [options]
 	 * @param {string} [options.filter]  OData $filter; for what the app declared to keep: in addition to that filter
-	 * @param {string} [options.selection]  the filter in words, for people
 	 * @param {string} [options.expand]  OData $expand: rows of other sets to keep with them
 	 * @param {string} [options.name]  to keep several selections of one set (default: the set)
 	 * @param {string} [options.service]  its address, if several services have the set
 	 */
-	fetch(set, { filter = "", selection = "", expand, name = set, service } = {}) {
+	fetch(set, { filter = "", expand, name = set, service } = {}) {
 		return this.#exclusive(async () => {
 			const target = await this.#serviceWith(set, service);
 			const keep = this.#keeps.find((k) => k.service === target.root && k.name === name && k.set === set);
 			await this.#fetch(target, {
-				name, set, selection, expand: expand ?? keep?.expand ?? "", declared: keep && JSON.stringify(keep),
+				name, set, expand: expand ?? keep?.expand ?? "", declared: keep && JSON.stringify(keep),
 				filter: [keep?.filter, filter].filter(Boolean).map((f, _, all) => (all.length > 1 ? `(${f})` : f)).join(" and ")
 			});
 			if (this.#mode === "local") this.#version++;
@@ -769,14 +766,14 @@ export class Vault {
 		const missing = this.#keeps.filter((k) => k.service === root && !definitions.has(k.name));
 		const own = [...definitions.values(), ...missing].map((d) => ({
 			service: root, name: d.name, set: d.set, filter: d.filter ?? "", expand: d.expand ?? "",
-			selection: /** @type {any} */ (d).selection ?? "", with: "", fetchedAt: /** @type {any} */ (d).fetchedAt ?? null,
+			with: "", fetchedAt: /** @type {any} */ (d).fetchedAt ?? null,
 			rows: [...data?.sets.get(d.set)?.values() ?? []].filter((s) => s.from.includes(d.name)).length
 		}));
 		const related = [...data?.sets ?? []].filter(([set, rows]) => rows.size && !own.some((o) => o.set === set))
 			.map(([set, rows]) => {
 				const from = own.filter((o) => [...rows.values()].some((s) => s.from.includes(o.name)));
 				return {
-					service: root, name: set, set, filter: "", expand: "", selection: "", rows: rows.size,
+					service: root, name: set, set, filter: "", expand: "", rows: rows.size,
 					with: from.map((o) => o.name).join(", "), fetchedAt: from.map((o) => o.fetchedAt).sort()[0] ?? null
 				};
 			});
@@ -801,16 +798,6 @@ export class Vault {
 		}));
 		return { id: `${root}|${id}`, service: root, set, key: shown, title: text ? row[text] : shown, kind, message,
 			fields, deleted: server === null, state: state === "sending" ? "pending" : state };
-	}
-
-	/** The fields of an entity set that a person can filter by: name, Edm type and label. */
-	async fields(set, service) {
-		const { data } = await this.#exclusive(() => this.#serviceWith(set, service), false);
-		const { properties, labels } = data.info(set);
-		return Object.keys(properties).filter((name) => properties[name]?.startsWith("Edm."))
-			.map((name) => ({
-				name, type: data.dialect.typeOf(set, name), label: labels[name] ?? name, version: data.meta.version
-			}));
 	}
 
 	/** Calls back with the state after each change. @returns {() => void}  ends it */

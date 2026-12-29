@@ -1,6 +1,5 @@
 // OData V2: the vault's answers must be the server's, as for V4 in engine.spec.js.
 import { expect, test } from "@playwright/test";
-import { conditionFor } from "../../src/vault/index.js";
 import { ROOT_V2, openVault } from "./vault.js";
 
 const enc = encodeURIComponent;
@@ -59,19 +58,4 @@ test("V2: the engine answers like the server", async ({ baseURL }) => {
 	const { status, body } = await get(`${ROOT_V2}Notes`);
 	expect([status, body.error.message.value]).toEqual([504, "Not in the offline data: the list Notes"]);
 	expect((await get(`${ROOT_V2}${ORDER}/$links/items`)).status).toBe(501);
-});
-
-test("what a person fills in becomes a $filter of the service's version", () => {
-	const from = new Date(2026, 5, 15), to = new Date(2026, 5, 30);
-	const v2 = (type, input) => conditionFor({ name: "f", type, version: "2.0" }, input);
-	const v4 = (type, input) => conditionFor({ name: "f", type, version: "4.0" }, input);
-	expect(v4("Edm.String", { value: "O'N" })).toBe("contains(f,'O''N')");
-	expect(v2("Edm.String", { value: "O'N" })).toBe("substringof('O''N',f)");
-	expect(v2("Edm.Decimal", { from: "1.5", to: "3" })).toBe("f ge 1.5M and f le 3M");
-	expect(v4("Edm.Int32", { from: "", to: "3" })).toBe("f le 3");
-	expect(v4("Edm.Date", { from, to })).toBe("f ge 2026-06-15 and f le 2026-06-30");
-	expect(v2("Edm.DateTime", { from, to })).toBe("f ge datetime'2026-06-15T00:00:00' and f lt datetime'2026-07-01T00:00:00'");
-	expect(v4("Edm.DateTimeOffset", { from, to: null }))
-		.toBe(`f ge ${from.toISOString()} and f lt ${new Date(2026, 5, 16).toISOString()}`);
-	expect([v2("Edm.String", {}), v4("Edm.Boolean", { value: "" }), v4("Edm.Date", { from: null })]).toEqual(["", "", ""]);
 });

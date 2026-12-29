@@ -30,7 +30,13 @@ export const button = (page, name) => page.getByRole("button", { name, exact: tr
 export const navigate = (page, name) => page.locator(".sapTntNLI").filter({ hasText: name }).click();
 
 /** The row of an entity set on the page "Offline Data" */
-export const stored = (page, set) => page.locator("tr.sapMListTblRow").filter({ hasText: new RegExp(`^\\s*${set}`) });
+export const stored = (page, set) => page.locator("[id$='--sets'] tr.sapMListTblRow").filter({ hasText: new RegExp(`^\\s*${set}`) });
+
+/** The rows of the changes that are not sent yet, on the same page */
+export const unsent = (page) => page.locator("[id$='--changes'] tbody tr.sapMListTblRow");
+
+/** Opens one of the tabs of the page "Offline Data" */
+export const tab = (page, name) => page.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
 
 /** What the side navigation says next to "Offline Data" */
 export const tag = (page) => page.locator(".sapTntNLI .sapMObjStatusText");
@@ -39,15 +45,4 @@ export const tag = (page) => page.locator(".sapTntNLI .sapMObjStatusText");
 export async function loaded(page) {
 	await navigate(page, "Offline Data");
 	await expect(stored(page, "Orders")).toContainText("Synced");
-}
-
-/** The filter dialog of an entity set, fully open: until then UI5 can still move the focus to the first field */
-export async function chooseRecords(page, set) {
-	await button(stored(page, set), "Choose Which Records to Keep").click();
-	const dialog = page.getByRole("dialog", { name: "Fetch Data" });
-	await expect.poll(() => dialog.evaluate((element) => {
-		const { oPopup } = sap.ui.require("sap/ui/core/Element").closestTo(element);
-		return oPopup.getOpenState();
-	})).toBe("OPEN");
-	return dialog;
 }

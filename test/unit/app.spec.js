@@ -1,6 +1,6 @@
 // The test app in a browser: its views and controller know nothing of the vault.
 import { expect, test } from "@playwright/test";
-import { button, chooseRecords, cutServer, goOffline, loaded, navigate, stored, tag } from "./page.js";
+import { button, cutServer, goOffline, loaded, navigate, stored, tag } from "./page.js";
 
 const rows = (page) => page.locator("[id$='orders--table'] tbody tr.sapMListTblRow");
 const numbers = async (page) => (await rows(page).locator("td:nth-child(2)").allInnerTexts()).map((t) => t.trim());
@@ -16,11 +16,10 @@ test("online the app works as without the vault", async ({ page }) => {
 test("what the manifest wants to keep is loaded by itself, and the page says what is there", async ({ page }) => {
 	await page.goto("/app/index.html");
 	await loaded(page);
-	await expect(page.getByRole("row", { name: "/odata/v4/stock/" })).toBeVisible();
-	await expect(stored(page, "Orders")).toContainText(/All records.*Synced\D*47\D/);
-	await expect(stored(page, "Items")).toContainText(/Loaded with Orders.*Synced\D*69\D/);
-	await expect(stored(page, "Customers")).toContainText(/Loaded with Orders.*Synced\D*6\D/);
-	await expect(stored(page, "Stock")).toContainText(/All records.*Synced\D*5\D/);
+	await expect(stored(page, "Orders")).toContainText(/Synced\D*47\D/);
+	await expect(stored(page, "Items")).toContainText(/Synced\D*69\D/);
+	await expect(stored(page, "Customers")).toContainText(/Synced\D*6\D/);
+	await expect(stored(page, "Stock")).toContainText(/Synced\D*5\D/);
 });
 
 test("offline: list, filter, sort, more rows and a detail page from the stored data", async ({ page }) => {
@@ -61,33 +60,34 @@ test("the app starts without the server, from what an earlier visit fetched", as
 	await expect.poll(() => numbers(page)).toHaveLength(10);
 });
 
-test("choose which records to keep, sync, and remove everything", async ({ page }) => {
+test("sync, and remove everything", async ({ page }) => {
 	await page.goto("/app/index.html?vault=local");
 	await loaded(page);
-	const dialog = await chooseRecords(page, "Orders");
-	await dialog.getByRole("textbox", { name: "Title" }).fill("Desk");
-	await dialog.getByRole("spinbutton", { name: "Order number" }).last().fill("1010");
-	await button(dialog, "Fetch").click();
-	const chosen = /Order number up to 1010, Title contains "Desk".*Synced\D*3\D/;
-	await expect(stored(page, "Orders")).toContainText(chosen);
-	await button(page, "Sync Now").click();
-	await expect(stored(page, "Orders")).toContainText(chosen);
-	await page.reload(); // the choice stays, also when the app loads its data by itself
-	await expect(stored(page, "Orders")).toContainText(chosen);
-	await navigate(page, "Orders");
-	await expect(page.getByText("Orders (3)")).toBeVisible();
-	await navigate(page, "Offline Data");
-	await button(page, "Remove Offline Data").click();
+	const asked = page.waitForRequest(/\/odata\/v4\/orders\/Orders\?/);
+	await button(page, "Sync").click();
+	await asked;
+	await expect(stored(page, "Orders")).toContainText(/Synced\D*47\D/);
+	await button(page, "Remove All").click();
 	await button(page, "Remove").click();
 	await expect(stored(page, "Orders")).toContainText("Not loaded yet");
 	await expect(stored(page, "Items")).toHaveCount(0);
+});
+
+test("back from an order to where one came from; unknown addresses have a page", async ({ page }) => {
+	await page.goto("/app/index.html#/offline");
+	await expect(stored(page, "Orders")).toContainText("Synced");
+	await page.goto("/app/index.html#/orders/00000001-0000-4000-8000-000000000002");
+	await button(page, "Back").click();
+	await expect(stored(page, "Orders")).toBeVisible();
+	await page.goto("/app/index.html#/nothing/here");
+	await expect(page.locator("[id$='notFound']")).toContainText("Sorry");
 });
 
 test("a failed sync says why", async ({ page }) => {
 	await page.goto("/app/index.html");
 	await loaded(page);
 	await cutServer(page);
-	await button(page, "Sync Now").click();
+	await button(page, "Sync").click();
 	await expect(page.getByRole("alertdialog", { name: "Error" })).toContainText("The server cannot be reached");
 });
 

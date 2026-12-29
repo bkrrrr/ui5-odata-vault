@@ -8,6 +8,6 @@
 	<dependencies>
 		<dependency><libraryName>sap.ui.core</libraryName></dependency>
 		<dependency><libraryName>sap.m</libraryName></dependency>
-		<dependency><libraryName>sap.ui.layout</libraryName><lazy>true</lazy></dependency>
+		<dependency><libraryName>sap.f</libraryName></dependency>
 	</dependencies>
 </library>
