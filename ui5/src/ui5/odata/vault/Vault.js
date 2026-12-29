@@ -27,7 +27,7 @@ sap.ui.define([
 		return services;
 	}
 
-	/** SQLite in a packaged app, IndexedDB in a browser */
+	/** SQLite where the app has it, else IndexedDB */
 	function defaultStore(name) {
 		return core.sqlitePlugin() ? core.sqliteStore(name) : core.indexedDbStore(name);
 	}
@@ -48,7 +48,7 @@ sap.ui.define([
 		 * @param {string} [options.component]  the app's component: all OData services of its manifest are kept
 		 * @param {string[]} [options.services]  or their addresses
 		 * @param {string} [options.name]  the database's name, if several apps share an origin
-		 * @param {object} [options.store]  default: SQLite in a packaged app that has the plugin, else IndexedDB
+		 * @param {object} [options.store]  default: SQLite if the app has the plugin, else IndexedDB
 		 * @returns {Promise<object>} the vault: fetch, update, reset, sync, resolve, state
 		 */
 		start(options) {

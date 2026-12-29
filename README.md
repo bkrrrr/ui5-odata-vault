@@ -3,7 +3,8 @@
 Two things for UI5 apps with OData:
 
 - **Offline data:** keep chosen OData data (V4 and V2) on the device. While the server cannot be reached, the app reads, filters,
-  sorts and changes it as before; the changes are sent later. Made for apps packaged with [Capacitor](https://capacitorjs.com), works in a browser too.
+  sorts and changes it as before; the changes are sent later. It does not matter where the app
+  runs: in a browser, installed from it (PWA), or packaged, for example with Capacitor.
 - **Recording:** the data an app reads becomes files for a mock server.
 
 Early version.
@@ -117,23 +118,29 @@ For your own, `Vault.getModel()` is a JSON model with `online`, `busy`, `lastFet
 
 ### Where the data is
 
-In a browser, in IndexedDB. iOS may delete that when the device runs low on storage, so a packaged app should have the
-plugin [@capacitor-community/sqlite](https://github.com/capacitor-community/sqlite); if it is there, it is used:
+In a store, a small object with `all`, `write` and `close` (see [memory.js](src/vault/store/memory.js)):
 
-```sh
-npm install @capacitor-community/sqlite && npx cap sync
-```
+| Store | |
+|---|---|
+| `indexedDbStore(name)` | The default, works everywhere. Several windows of the app can be open. The vault asks the browser to keep the data; it decides itself, so it may still delete it when storage runs low |
+| `sqliteStore(name)` | For an app packaged with Capacitor. Used by itself if [@capacitor-community/sqlite](https://github.com/capacitor-community/sqlite) is there. The system does not clean it up. Not yet tried on a device |
+| your own | `Vault.start({ store })` |
+
+If the data is deleted, what was fetched can be fetched again; **changes that are not sent yet are lost**. Sync often.
 
 **The data is stored unencrypted.** Fetch only what may lie on the device, and call `reset()` when a user signs out.
-The plugin can encrypt: give it a secret, then `store: sqliteStore("my-app", { encrypted: true })`, from
-`ui5/odata/vault/core`. Your own store is an object `{ all, write, close }`, see [memory.js](src/vault/store/memory.js).
+The SQLite plugin can encrypt: give it a secret, then `store: sqliteStore("my-app", { encrypted: true })`, from
+`ui5/odata/vault/core`.
 
 ### Good to know
 
 - Not possible offline: file uploads, `PUT`, links to other records (`@odata.bind`, `$links`), and Fiori elements' drafts.
 - All stored rows are held in memory. Thousands are fine; do not fetch a whole system.
-- The app's own files must be on the device: Capacitor does that, a plain web page does not.
-- Requests of a packaged app go to another origin: allow it on the server (CORS), or turn on Capacitor's `CapacitorHttp`.
+- The vault keeps data, not the app. To start without a server, the app's own files must be on the device: packaged
+  with it, or kept by a service worker.
+- Changes are sent only by a sync, while the app is open.
+- If the app comes from another origin than its data, as packaged apps do, the server must allow it (CORS), or the
+  requests go through native HTTP (Capacitor's `CapacitorHttp`).
 
 ## Recording
 

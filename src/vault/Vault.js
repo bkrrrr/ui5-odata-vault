@@ -143,13 +143,23 @@ export class Vault {
 	}
 
 	async #open() {
+		const store = await this.#store;
+		await this.#read();
+		// another window changed the data: this one follows
+		store.onWrite?.(() => this.#exclusive(async () => this.#notify(), false).catch(() => {}));
+	}
+
+	/** Takes everything from the store */
+	async #read() {
 		const entries = await (await this.#store).all();
 		const of = (kind, root) => entries.filter(([key]) => key.startsWith(`${kind}|${root}|`));
 		for (const service of this.#services) {
 			service.metadata = of("metadata", service.root)[0]?.[1] ?? null;
-			for (const [, definition] of of("fetch", service.root)) service.definitions.set(definition.name, definition);
+			service.definitions = new Map(of("fetch", service.root).map(([, definition]) => [definition.name, definition]));
 			if (!service.metadata) continue;
+			const { aliases } = service.data ?? {};
 			service.data = this.#newData(service, service.metadata, service.definitions);
+			if (aliases) service.data.aliases = aliases;
 			for (const [, { set, key, stored }] of of("row", service.root)) service.data.put(set, key, stored);
 			const changes = of("change", service.root).map(([, change]) => change);
 			service.changes = new Changes(changes.sort((a, b) => a.id - b.id));
@@ -470,7 +480,7 @@ export class Vault {
 	}
 
 	/**
-	 * One after the other.
+	 * One after the other, also among several windows, and on what is stored now.
 	 * @template T
 	 * @param {() => Promise<T>} work
 	 * @param {boolean} [busy]  whether the state says so meanwhile
@@ -479,11 +489,17 @@ export class Vault {
 	#exclusive(work, busy = true) {
 		const run = async () => {
 			await this.#ready;
-			if (!busy) return work();
+			const store = await this.#store;
+			const current = async () => {
+				if (await store.isStale?.()) await this.#read();
+				return work();
+			};
+			const alone = () => (store.exclusive ? store.exclusive(current) : current());
+			if (!busy) return alone();
 			this.#busy++;
 			this.#notify();
 			try {
-				return await work();
+				return await alone();
 			} finally {
 				this.#busy--;
 				this.#notify();
@@ -678,7 +694,7 @@ export class Vault {
 
 	/** The fields of an entity set that a person can filter by: name, Edm type and label. */
 	async fields(set, service) {
-		const { data } = await this.#serviceWith(set, service);
+		const { data } = await this.#exclusive(() => this.#serviceWith(set, service), false);
 		const { properties, labels } = data.info(set);
 		return Object.keys(properties).filter((name) => properties[name]?.startsWith("Edm."))
 			.map((name) => ({

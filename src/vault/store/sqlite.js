@@ -1,5 +1,5 @@
-// A packaged app's store: SQLite through Capacitor's plugin @capacitor-community/sqlite, which the system does not
-// clean up as it may do with IndexedDB. The plugin is used as Capacitor offers it to the page: no bundler needed.
+// SQLite as a store, for an app packaged with Capacitor that has the plugin @capacitor-community/sqlite. The plugin is
+// used as Capacitor offers it to the page: no bundler needed.
 
 const CREATE = "CREATE TABLE IF NOT EXISTS entries (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);";
 const PUT = "INSERT OR REPLACE INTO entries (key, value) VALUES (?, ?);";
