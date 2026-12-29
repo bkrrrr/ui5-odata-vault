@@ -1,4 +1,6 @@
-sap.ui.define(["sap/m/MessageBox", "sap/ui/core/mvc/Controller"], (MessageBox, Controller) => {
+sap.ui.define([
+	"sap/m/MessageBox", "sap/ui/core/mvc/Controller", "sap/ui/core/routing/History"
+], (MessageBox, Controller, History) => {
 	"use strict";
 
 	return Controller.extend("shop.orders.controller.Order", {
@@ -11,14 +13,18 @@ sap.ui.define(["sap/m/MessageBox", "sap/ui/core/mvc/Controller"], (MessageBox, C
 		async onDelete() {
 			try {
 				await this.getView().getBindingContext().delete();
-				this.onBack();
+				this.getOwnerComponent().getRouter().navTo("orders", {}, true);
 			} catch (error) {
 				MessageBox.error(error.message);
 			}
 		},
 
 		onBack() {
-			this.getOwnerComponent().getRouter().navTo("orders");
+			if (History.getInstance().getPreviousHash() === undefined) {
+				this.getOwnerComponent().getRouter().navTo("orders", {}, true);
+			} else {
+				window.history.go(-1);
+			}
 		}
 	});
 });

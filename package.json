@@ -45,7 +45,7 @@
   ],
   "scripts": {
     "build": "node scripts/build.js",
-    "pretest": "npm run build",
+    "pretest": "npm run build && bddgen",
     "test": "playwright test --max-failures=10",
     "start": "npm run build && node test/app/server.js",
     "lint": "eslint . && ui5lint",
@@ -76,6 +76,8 @@
     "eslint": "10.16.0",
     "express": "^5",
     "globals": "17.14.0",
-    "typescript": "^7.0.2"
+    "playwright-bdd": "9.2.1",
+    "typescript": "^7.0.2",
+    "ui5-playwright-gherkin": "^0.3.14"
   }
 }

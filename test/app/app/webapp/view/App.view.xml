@@ -15,7 +15,7 @@
 				</tnt:NavigationList>
 				<tnt:fixedItem>
 					<tnt:NavigationList>
-						<tnt:NavigationListItem key="offline" icon="sap-icon://synchronize" text="{i18n>offlineData}">
+						<tnt:NavigationListItem key="offlineData" icon="sap-icon://synchronize" text="{i18n>offlineData}">
 							<tnt:tag>
 								<ObjectStatus inverted="true" text="{vault>/status/text}" state="{vault>/status/state}"
 									visible="{= !!${vault>/status/text} }"/>

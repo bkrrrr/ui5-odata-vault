@@ -82,21 +82,30 @@ That is all. From now on, by itself:
 
 ### The page "Offline Data"
 
-A view that shows what is on the device: each entity set with its number of records, when it was synced and whether
-changes wait. People can choose which records to keep, sync at once, remove everything, and decide about conflicts. Put
-it into a page of your app, for example next to the settings:
+Two ready pages. `OfflineData` shows what is on the device: each entity set with its number of records, when it was
+synced and whether changes wait. People can sync at once and remove everything. A press on an unsent change opens
+`Change`, which compares both values and takes the decision about a conflict. Add them to the routes of your
+`manifest.json`; the patterns are yours, the names of the routes are fixed:
 
-```xml
-<Page title="Offline Data">
-	<mvc:XMLView viewName="ui5.odata.vault.OfflineData"/>
-</Page>
+```json
+"routes": [
+	{ "name": "offlineData", "pattern": "offline", "target": "offlineData" },
+	{ "name": "offlineChange", "pattern": "offline/{id}", "target": "offlineChange" }
+],
+"targets": {
+	"offlineData": { "id": "offlineData", "path": "ui5.odata.vault", "name": "OfflineData", "level": 1 },
+	"offlineChange": { "id": "offlineChange", "path": "ui5.odata.vault", "name": "Change", "level": 2 }
+}
 ```
+
+Both are full pages (`sap.f.DynamicPage`): add `sap.f` to your `libs` too, and open the first with
+`router.navTo("offlineData")`.
 
 The model `vault` has a text for when there is something to say: "Offline", "2 not sent", "1 to decide". It fits as the
 `tag` of a side navigation's item:
 
 ```xml
-<tnt:NavigationListItem key="offline" icon="sap-icon://synchronize" text="Offline Data">
+<tnt:NavigationListItem key="offlineData" icon="sap-icon://synchronize" text="Offline Data">
 	<tnt:tag>
 		<ObjectStatus inverted="true" text="{vault>/status/text}" state="{vault>/status/state}"
 			visible="{= !!${vault>/status/text} }"/>
@@ -106,8 +115,9 @@ The model `vault` has a text for when there is something to say: "Offline", "2 n
 
 For a page of your own, bind to this model and call the vault (below). It is a JSON model with `online`, `busy` (for a
 control's `busy`), `problem` (why the last sync failed),
-`sets` (`set`, `with`, `filter`, `rows`, `fetchedAt`, `pending`, `conflicts`), `pending` and `conflicts` (numbers) and
-`changes` (`id`, `set`, `title`, `kind`, `state`, `message`, `fields`).
+`sets` (`set`, `with`, `filter`, `rows`, `fetchedAt`, `pending`, `conflicts`, `status`), `pending` and `conflicts`
+(numbers) and `changes` (`id`, `set`, `title`, `kind`, `state`, `message`, `fields`, `status`). A `status` has a `text` and
+a `state` for an `ObjectStatus`.
 
 ### Fetch, update, reset
 

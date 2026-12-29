@@ -46,7 +46,8 @@
 				"sap.m": {},
 				"sap.ui.layout": {},
 				"sap.tnt": {},
-				"ui5.odata.vault": {}
+				"ui5.odata.vault": {},
+				"sap.f": {}
 			}
 		},
 		"contentDensities": {
@@ -93,7 +94,10 @@
 				"viewType": "XML",
 				"path": "shop.orders.view",
 				"controlId": "pages",
-				"controlAggregation": "pages"
+				"controlAggregation": "pages",
+				"bypassed": {
+					"target": "notFound"
+				}
 			},
 			"routes": [
 				{
@@ -112,9 +116,14 @@
 					"target": "stock"
 				},
 				{
-					"name": "offline",
+					"name": "offlineData",
 					"pattern": "offline",
-					"target": "offline"
+					"target": "offlineData"
+				},
+				{
+					"name": "offlineChange",
+					"pattern": "offline/{id}",
+					"target": "offlineChange"
 				}
 			],
 			"targets": {
@@ -133,9 +142,21 @@
 					"name": "Stock",
 					"level": 1
 				},
-				"offline": {
-					"id": "offline",
-					"name": "Offline",
+				"offlineData": {
+					"id": "offlineData",
+					"path": "ui5.odata.vault",
+					"name": "OfflineData",
+					"level": 1
+				},
+				"offlineChange": {
+					"id": "offlineChange",
+					"path": "ui5.odata.vault",
+					"name": "Change",
+					"level": 2
+				},
+				"notFound": {
+					"id": "notFound",
+					"name": "NotFound",
 					"level": 1
 				}
 			}

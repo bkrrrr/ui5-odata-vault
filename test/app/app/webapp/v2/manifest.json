@@ -37,9 +37,9 @@
 			"minUI5Version": "1.136.0",
 			"libs": {
 				"sap.m": {},
-				"sap.ui.layout": {},
 				"ui5.odata.vault": {},
-				"sap.tnt": {}
+				"sap.tnt": {},
+				"sap.f": {}
 			}
 		},
 		"contentDensities": {
@@ -78,7 +78,10 @@
 				"viewType": "XML",
 				"path": "shop.v2.view",
 				"controlId": "pages",
-				"controlAggregation": "pages"
+				"controlAggregation": "pages",
+				"bypassed": {
+					"target": "notFound"
+				}
 			},
 			"routes": [
 				{
@@ -87,9 +90,14 @@
 					"target": "orders"
 				},
 				{
-					"name": "offline",
+					"name": "offlineData",
 					"pattern": "offline",
-					"target": "offline"
+					"target": "offlineData"
+				},
+				{
+					"name": "offlineChange",
+					"pattern": "offline/{id}",
+					"target": "offlineChange"
 				}
 			],
 			"targets": {
@@ -98,9 +106,21 @@
 					"name": "Orders",
 					"level": 1
 				},
-				"offline": {
-					"id": "offline",
-					"name": "Offline",
+				"offlineData": {
+					"id": "offlineData",
+					"path": "ui5.odata.vault",
+					"name": "OfflineData",
+					"level": 1
+				},
+				"offlineChange": {
+					"id": "offlineChange",
+					"path": "ui5.odata.vault",
+					"name": "Change",
+					"level": 2
+				},
+				"notFound": {
+					"id": "notFound",
+					"name": "NotFound",
 					"level": 1
 				}
 			}

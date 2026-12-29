@@ -1,0 +1,63 @@
+<mvc:View xmlns="sap.m" xmlns:f="sap.f" xmlns:mvc="sap.ui.core.mvc"
+	controllerName="ui5.odata.vault.Change" displayBlock="true" height="100%">
+	<f:DynamicPage id="page" showFooter="true" busy="{vault>/busy}">
+		<f:title>
+			<f:DynamicPageTitle>
+				<f:breadcrumbs>
+					<Breadcrumbs currentLocationText="{change>/title}">
+						<Link text="{i18n>offlineData}" press=".onBack"/>
+					</Breadcrumbs>
+				</f:breadcrumbs>
+				<f:heading>
+					<Title text="{change>/title}"/>
+				</f:heading>
+			</f:DynamicPageTitle>
+		</f:title>
+		<f:header>
+			<f:DynamicPageHeader>
+				<HBox wrap="Wrap" columnGap="2rem" rowGap="0.5rem">
+					<ObjectStatus title="{i18n>statusColumn}" text="{change>/status/text}" state="{change>/status/state}"/>
+					<ObjectStatus title="{i18n>kindColumn}" text="{change>/kindText}"/>
+					<ObjectStatus title="{i18n>entityColumn}" text="{change>/set}"/>
+				</HBox>
+			</f:DynamicPageHeader>
+		</f:header>
+		<f:content>
+			<VBox>
+				<MessageStrip id="reason" class="sapUiSmallMarginBottom" type="{= ${change>/state} === 'unclear' ? 'Warning' : 'Error' }"
+					showIcon="true" text="{change>/reason}" visible="{= !!${change>/reason} }"/>
+				<Table id="fields" items="{change>/fields}" visible="{= ${change>/kind} !== 'delete' }">
+					<headerToolbar>
+						<Toolbar>
+							<Title text="{i18n>fieldsTitle}" level="H2"/>
+						</Toolbar>
+					</headerToolbar>
+					<columns>
+						<Column><Text text="{i18n>fieldColumn}"/></Column>
+						<Column><Text text="{i18n>mineColumn}"/></Column>
+						<Column visible="{= ${change>/kind} === 'update' &amp;&amp; !${change>/deleted} }">
+							<Text text="{i18n>serverColumn}"/>
+						</Column>
+					</columns>
+					<items>
+						<ColumnListItem>
+							<Text text="{change>label}"/>
+							<Text text="{change>mine}" emptyIndicatorMode="On"/>
+							<Text text="{change>server}" emptyIndicatorMode="On"/>
+						</ColumnListItem>
+					</items>
+				</Table>
+			</VBox>
+		</f:content>
+		<f:footer>
+			<OverflowToolbar>
+				<ToolbarSpacer/>
+				<Button text="{i18n>keepMine}" type="Emphasized" press=".onMine"
+					visible="{= ${change>/state} === 'conflict' &amp;&amp; !${change>/deleted} }"/>
+				<Button text="{i18n>sendAgain}" type="Emphasized" press=".onMine"
+					visible="{= ${change>/state} === 'rejected' || ${change>/state} === 'unclear' }"/>
+				<Button text="{= ${change>/state} === 'conflict' ? ${i18n>takeServer} : ${i18n>discard} }" press=".onServer"/>
+			</OverflowToolbar>
+		</f:footer>
+	</f:DynamicPage>
+</mvc:View>

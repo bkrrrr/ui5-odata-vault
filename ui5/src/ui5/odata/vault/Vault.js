@@ -8,7 +8,7 @@ sap.ui.define([
 ], (core, MessageToast, Library, Manifest, coreLibrary, BindingMode, JSONModel) => {
 	"use strict";
 
-	const { IndicationColor } = coreLibrary;
+	const { IndicationColor, ValueState } = coreLibrary;
 	const model = new JSONModel({
 		online: true, busy: false, problem: null, version: 0, lastFetch: null, sets: [],
 		pending: 0, conflicts: 0, changes: [], status: { text: "", state: "None" }
@@ -68,9 +68,44 @@ sap.ui.define([
 		return online ? { text: "", state: "None" } : { text: bundle.getText("offline"), state: IndicationColor.Indication13 };
 	}
 
+	function statusOfSet({ fetchedAt, pending, conflicts }) {
+		const bundle = Library.getResourceBundleFor("ui5.odata.vault");
+		if (conflicts) {
+			return { text: bundle.getText("toDecide", [conflicts]), state: ValueState.Error };
+		}
+		if (pending) {
+			return { text: bundle.getText("unsent", [pending]), state: ValueState.Information };
+		}
+		return fetchedAt ? { text: bundle.getText("synced"), state: ValueState.Success }
+			: { text: bundle.getText("notLoaded"), state: ValueState.Warning };
+	}
+
+	const CHANGE_STATES = {
+		pending: ValueState.Information,
+		conflict: ValueState.Error,
+		rejected: ValueState.Error,
+		unclear: ValueState.Warning
+	};
+
+	/** A change in words */
+	function textsOf({ kind, state, deleted, message }) {
+		const bundle = Library.getResourceBundleFor("ui5.odata.vault");
+		const reasons = {
+			conflict: bundle.getText(deleted ? "conflictDeleted" : "conflictChanged"), unclear: bundle.getText("unclearReason")
+		};
+		return {
+			kindText: bundle.getText(`kind_${kind}`), reason: reasons[state] ?? message,
+			status: { text: bundle.getText(state), state: CHANGE_STATES[state] }
+		};
+	}
+
 	function show(state) {
 		const before = model.getData();
-		model.setData({ ...state, status: statusOf(state) });
+		model.setData({
+			...state, status: statusOf(state),
+			sets: state.sets.map((set) => ({ ...set, status: statusOfSet(set) })),
+			changes: state.changes.map((change) => ({ ...change, ...textsOf(change) }))
+		});
 		if (state.version !== before.version) {
 			refresh();
 		}
