@@ -11,7 +11,7 @@ test("two windows see each other's changes and send each of them once", async ({
 	await one.goto("/app/index.html");
 	await two.goto("/app/index.html");
 	await button(one, "Fetch").click();
-	for (const page of [one, two]) await expect(page.getByText("47 orders kept")).toBeVisible();
+	for (const page of [one, two]) await expect(page.getByText("Orders: 47", { exact: true })).toBeVisible();
 	for (const page of [one, two]) await goOffline(page);
 
 	// at the same moment: neither may overwrite the other's
@@ -21,6 +21,6 @@ test("two windows see each other's changes and send each of them once", async ({
 	for (const page of [one, two]) await goOnline(page);
 	await Promise.all([one, two].map((page) => button(page, "Sync").click()));
 	for (const page of [one, two]) await expect(button(page, "Changes (0)")).toBeVisible();
-	for (const page of [one, two]) await expect(page.getByText("49 orders kept")).toBeVisible();
+	for (const page of [one, two]) await expect(page.getByText("Orders: 49", { exact: true })).toBeVisible();
 	expect(await count(request, "number eq 2000")).toBe(2);
 });
