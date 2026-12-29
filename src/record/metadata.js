@@ -10,11 +10,11 @@ import { all, childrenOf, parseXml } from "./xml.js";
  * @property {string[]} keys
  * @property {Record<string, string>} properties  name → Edm type
  * @property {Record<string, { set: string | null, many: boolean }>} navigation  name → the set it leads to
- * @property {Record<string, [string, string][]>} joins  V4: navigation → [own field, field of the other set]
+ * @property {Record<string, [string, string][]>} joins  navigation → [own field, field of the other set]
  *   pairs, from the referential constraints (its own, or those of the way back)
  * @property {Record<string, string>} labels  field → its label (Common.Label written at the field, sap:label)
- * @property {string[]} computed  fields only the server sets (Core.Computed)
- * @property {string[]} cascade  V4: navigations whose rows are deleted with the row (a composition's items)
+ * @property {string[]} computed  fields only the server sets (Core.Computed, sap:creatable)
+ * @property {string[]} cascade  navigations whose rows are deleted with the row (a composition's items)
  * @property {string[]} personal  fields that hold personal data (annotations, sap:semantics)
  *
  * @typedef {object} ServiceMetadata
@@ -59,6 +59,8 @@ export function parseMetadata(xml) {
 	// qualified name → { keys, properties, personal, nav: [{ name, type?, many, relationship?, toRole? }], base }
 	const types = new Map();
 	const associations = new Map(); // V2: qualified association → { role: { type, many } }
+	/** V2: qualified association → the fields that connect its two sides */
+	const constraints = new Map();
 	for (const schema of schemas) {
 		const ns = schema.attrs.Namespace;
 		for (const t of [...childrenOf(schema, "EntityType"), ...childrenOf(schema, "ComplexType")]) {
@@ -73,9 +75,10 @@ export function parseMetadata(xml) {
 					partner: n.attrs.Partner,
 					cascade: childrenOf(n, "OnDelete")[0]?.attrs.Action === "Cascade",
 					constraints: childrenOf(n, "ReferentialConstraint").map((c) => [c.attrs.Property, c.attrs.ReferencedProperty]),
-					relationship: n.attrs.Relationship && qualify(n.attrs.Relationship), toRole: n.attrs.ToRole
+					relationship: n.attrs.Relationship && qualify(n.attrs.Relationship), toRole: n.attrs.ToRole,
+					fromRole: n.attrs.FromRole
 				})),
-				computed: childrenOf(t, "Property").filter(isComputed).map((p) => p.attrs.Name),
+				computed: childrenOf(t, "Property").filter((p) => isComputed(p) || p.attrs.creatable === "false").map((p) => p.attrs.Name),
 				labels: Object.fromEntries(childrenOf(t, "Property")
 					.map((p) => [p.attrs.Name, p.attrs.label ?? labelIn(p)]).filter(([, l]) => l)),
 				base: t.attrs.BaseType && qualify(t.attrs.BaseType)
@@ -83,7 +86,15 @@ export function parseMetadata(xml) {
 		}
 		for (const a of childrenOf(schema, "Association")) {
 			associations.set(`${ns}.${a.attrs.Name}`, Object.fromEntries(childrenOf(a, "End").map((e) =>
-				[e.attrs.Role, { type: qualify(e.attrs.Type), many: e.attrs.Multiplicity === "*" }])));
+				[e.attrs.Role, { type: qualify(e.attrs.Type), many: e.attrs.Multiplicity === "*",
+					cascade: childrenOf(e, "OnDelete")[0]?.attrs.Action === "Cascade" }])));
+			const [constraint] = childrenOf(a, "ReferentialConstraint");
+			const side = (kind) => {
+				const [found] = constraint ? childrenOf(constraint, kind) : [];
+				return found && { role: found.attrs.Role, fields: childrenOf(found, "PropertyRef").map((r) => r.attrs.Name) };
+			};
+			const principal = side("Principal"), dependent = side("Dependent");
+			if (principal && dependent) constraints.set(`${ns}.${a.attrs.Name}`, { principal, dependent });
 		}
 	}
 	// personal data from Annotations blocks: Target="ns.Type/Property"
@@ -149,6 +160,13 @@ export function parseMetadata(xml) {
 				const end = associations.get(nav.relationship)?.[nav.toRole];
 				const target = assocSets.get(nav.relationship)?.[nav.toRole] ?? (end && setOfType[end.type]) ?? null;
 				set.navigation[nav.name] = { set: target, many: !!end?.many };
+				if (associations.get(nav.relationship)?.[nav.fromRole]?.cascade) set.cascade.push(nav.name);
+				const known = constraints.get(nav.relationship);
+				if (known) {
+					const [own, other] = known.principal.role === nav.toRole
+						? [known.dependent, known.principal] : [known.principal, known.dependent];
+					set.joins[nav.name] = own.fields.map((field, i) => [field, other.fields[i]]);
+				}
 			}
 		}
 	}

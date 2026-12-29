@@ -27,6 +27,7 @@ const NUMBER = "Edm.Int32";
 const FUNCTIONS = {
 	// a missing text contains nothing
 	contains: { ...text((a, b) => a.includes(b), "Edm.Boolean"), none: false },
+	"v2.substringof": { ...text((a, b) => b.includes(a), "Edm.Boolean"), none: false }, // see dialect/v2.js
 	startswith: { ...text((a, b) => a.startsWith(b), "Edm.Boolean"), none: false },
 	endswith: { ...text((a, b) => a.endsWith(b), "Edm.Boolean"), none: false },
 	tolower: text((a) => a.toLowerCase()),

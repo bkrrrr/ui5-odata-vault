@@ -5,8 +5,7 @@ import { httpMessage, parseMultipart } from "../record/batch.js";
 import { isTemporary } from "./changes.js";
 import { ODataError } from "./errors.js";
 
-const METHODS = { create: "POST", update: "PATCH", delete: "DELETE" };
-const JSON_TYPE = "application/json;charset=UTF-8;IEEE754Compatible=true";
+const messageOf = (json) => json?.error?.message?.value ?? json?.error?.message;
 /** The server or the way to it has a problem, not the change: try again later */
 const LATER = new Set([401, 408, 429, 502, 503, 504]);
 
@@ -20,9 +19,9 @@ const LATER = new Set([401, 408, 429, 502, 503, 504]);
 
 /** Orders(ID=...,...) for a stored key */
 export function entityPath(data, set, key) {
-	const { keys, properties } = data.info(set);
+	const { keys } = data.info(set);
 	const parts = JSON.parse(key).map((value, i) => {
-		const text = properties[keys[i]] === "Edm.String" ? `'${String(value).replace(/'/g, "''")}'` : String(value);
+		const text = data.dialect.literal(value, data.dialect.typeOf(set, keys[i]));
 		return keys.length === 1 ? encodeURIComponent(text) : `${keys[i]}=${encodeURIComponent(text)}`;
 	});
 	return `${set}(${parts.join(",")})`;
@@ -37,9 +36,9 @@ const parse = (text) => {
 };
 
 /** The row's own fields of an answer, without its nested rows */
-function rowOf(data, set, raw) {
+function rowOf(data, set, row) {
 	const { properties } = data.info(set);
-	return Object.fromEntries(Object.entries(raw).filter(([f]) => f in properties || f === "@odata.etag"));
+	return Object.fromEntries(Object.entries(row).filter(([f]) => f in properties || f === "@odata.etag"));
 }
 
 /** What a change sends: a new row takes its own new rows along */
@@ -75,15 +74,17 @@ const refersToTemporary = (data, change) => Object.entries(data.info(change.set)
 	.some(([, join]) => join.some(([own]) => change.body[own] != null && isTemporary(change.body[own])));
 
 function batchOf(data, changes, group) {
+	const { headers: { Accept }, contentType, updateMethod } = data.dialect;
+	const methods = { create: "POST", update: updateMethod, delete: "DELETE" };
 	const boundary = `sync_${group[0].id}`, set = `changes_${group[0].id}`;
 	const parts = topOf(changes, group).map((change, i) => {
 		const path = change.kind !== "create" ? entityPath(data, change.set, change.key)
 			: change.parent ? `${entityPath(data, change.parent.set, change.parent.key)}/${change.parent.nav}` : change.set;
-		const headers = [`Accept: application/json;odata.metadata=minimal;IEEE754Compatible=true`,
-			...change.etag ? [`If-Match: ${change.etag}`] : [], ...change.kind === "delete" ? [] : [`Content-Type: ${JSON_TYPE}`]];
+		const headers = [`Accept: ${Accept}`, ...change.etag ? [`If-Match: ${change.etag}`] : [],
+			...change.kind === "delete" ? [] : [`Content-Type: ${contentType}`]];
 		return [`--${set}`, "Content-Type: application/http", "Content-Transfer-Encoding: binary", `Content-ID: ${i + 1}`, "",
-			`${METHODS[change.kind]} ${path} HTTP/1.1`, ...headers, "",
-			change.kind === "delete" ? "" : JSON.stringify(bodyOf(changes, change))].join("\r\n");
+			`${methods[change.kind]} ${path} HTTP/1.1`, ...headers, "",
+			change.kind === "delete" ? "" : JSON.stringify(data.dialect.body(change.set, bodyOf(changes, change)))].join("\r\n");
 	});
 	const type = `multipart/mixed;boundary=${set}`;
 	const body = [`--${boundary}`, `Content-Type: ${type}`, "", ...parts, `--${set}--`, `--${boundary}--`, ""].join("\r\n");
@@ -93,7 +94,7 @@ function batchOf(data, changes, group) {
 
 /** The answers to a group's requests by their order, or the one error for all of them */
 function answersOf({ status, headers, text }) {
-	if (status >= 300) return { error: { status, message: parse(text)?.error?.message ?? `HTTP ${status}` } };
+	if (status >= 300) return { error: { status, message: messageOf(parse(text)) ?? `HTTP ${status}` } };
 	const [first] = parseMultipart(headers.get("content-type"), text);
 	const read = (part) => {
 		const { first: line, headers: own, body } = httpMessage(part.body);
@@ -103,7 +104,7 @@ function answersOf({ status, headers, text }) {
 	const answers = (first?.parts ?? (first ? [first] : [])).map(read);
 	const failed = answers.find((a) => a.status >= 400);
 	if (failed) {
-		return { error: { status: failed.status, message: parse(failed.body)?.error?.message ?? `HTTP ${failed.status}` } };
+		return { error: { status: failed.status, message: messageOf(parse(failed.body)) ?? `HTTP ${failed.status}` } };
 	}
 	if (!first?.parts) return { error: { status: 502, message: "The server's answer was not understood" } };
 	return { answers: answers.map((a, i) => ({ ...a, id: a.id || i + 1 })).sort((a, b) => a.id - b.id) };
@@ -166,8 +167,8 @@ function accept(data, changes, group, answers) {
 async function current(server, data, change) {
 	const { status, text } = await server.send(entityPath(data, change.set, change.key));
 	if (status === 404) return null;
-	if (status >= 300) throw new ODataError(status, parse(text)?.error?.message ?? `HTTP ${status}`);
-	return rowOf(data, change.set, parse(text));
+	if (status >= 300) throw new ODataError(status, messageOf(parse(text)) ?? `HTTP ${status}`);
+	return rowOf(data, change.set, data.dialect.row(change.set, parse(text)));
 }
 
 const equal = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b)
@@ -268,7 +269,9 @@ export async function sendChanges({ data, changes }, server, save) {
 		if (error) await judge(server, data, next, error);
 		else {
 			sent += next.length;
-			accept(data, changes, next, answers.map((a) => parse(a.body)));
+			const top = topOf(changes, next);
+			const rows = answers.map((a, i) => a.body?.trim() && data.dialect.row(top[i].set, parse(a.body)));
+			accept(data, changes, next, rows);
 		}
 		await save();
 	}

@@ -13,16 +13,16 @@ sap.ui.define([
 	model.setDefaultBindingMode(BindingMode.OneWay);
 	let starting = null;
 
-	/** The addresses of all OData V4 data sources in a component's manifest */
+	/** The addresses of all OData data sources in a component's manifest */
 	async function servicesOf(component) {
 		const manifestUrl = sap.ui.require.toUrl(`${component.replaceAll(".", "/")}/manifest.json`);
 		const manifest = await Manifest.load({ manifestUrl, async: true });
 		const base = new URL(manifestUrl, document.baseURI); // a relative address is meant from there
 		const services = Object.values(manifest.getEntry("/sap.app/dataSources") ?? {})
-			.filter(({ type = "OData", settings }) => type === "OData" && settings?.odataVersion?.startsWith("4"))
+			.filter(({ type = "OData" }) => type === "OData")
 			.map(({ uri }) => new URL(uri, base).href);
 		if (!services.length) {
-			throw new Error(`ui5-odata-vault: the manifest of ${component} has no OData V4 data source`);
+			throw new Error(`ui5-odata-vault: the manifest of ${component} has no OData data source`);
 		}
 		return services;
 	}
@@ -45,7 +45,7 @@ sap.ui.define([
 		/**
 		 * Start the component when this is done: its requests must find the vault.
 		 * @param {object} options  as of the core's Vault.start
-		 * @param {string} [options.component]  the app's component: all OData V4 services of its manifest are kept
+		 * @param {string} [options.component]  the app's component: all OData services of its manifest are kept
 		 * @param {string[]} [options.services]  or their addresses
 		 * @param {string} [options.name]  the database's name, if several apps share an origin
 		 * @param {object} [options.store]  default: SQLite in a packaged app that has the plugin, else IndexedDB

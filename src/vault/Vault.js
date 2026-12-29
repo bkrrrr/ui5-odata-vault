@@ -1,4 +1,4 @@
-// Keeps chosen OData V4 data on the device and answers the app's requests from it when the server
+// Keeps chosen OData data (V4 and V2) on the device and answers the app's requests from it when the server
 // cannot be reached. Changes made meanwhile are kept too, and sent by sync(). The UI5 model notices nothing: it
 // sends its requests, and gets OData back.
 //
@@ -10,14 +10,13 @@ import { batchAnswer, batchRequests } from "./batch.js";
 import { Changes, write } from "./changes.js";
 import { Data } from "./Data.js";
 import { answer, errorAnswer, read } from "./engine.js";
+import { v2 } from "./dialect/v2.js";
+import { v4 } from "./dialect/v4.js";
 import { ODataError, notStored, unsupported } from "./errors.js";
 import { wrapHttp } from "./http.js";
 import { parseExpand } from "./options.js";
 import { sendChanges } from "./sync.js";
 
-const READ_HEADERS = {
-	Accept: "application/json;odata.metadata=minimal;IEEE754Compatible=true", "OData-MaxVersion": "4.0", "OData-Version": "4.0"
-};
 const READING = new Set(["GET", "HEAD"]);
 /** How long a server may take to say that it is there, in milliseconds */
 const REACH_TIMEOUT = 5000;
@@ -92,7 +91,7 @@ export class Vault {
 
 	/**
 	 * @param {object} options
-	 * @param {string[]} options.services  the V4 services' addresses, as in the app's manifest
+	 * @param {string[]} options.services  the services' addresses, as in the app's manifest
 	 * @param {import("./store/memory.js").Store | Promise<import("./store/memory.js").Store>} options.store
 	 * @param {"auto" | "local"} [options.mode]  auto: the stored data only while the server cannot be reached;
 	 *   local: always, for what is stored
@@ -150,7 +149,7 @@ export class Vault {
 			service.metadata = of("metadata", service.root)[0]?.[1] ?? null;
 			for (const [, definition] of of("fetch", service.root)) service.definitions.set(definition.name, definition);
 			if (!service.metadata) continue;
-			service.data = this.#newData(service.metadata, service.definitions);
+			service.data = this.#newData(service, service.metadata, service.definitions);
 			for (const [, { set, key, stored }] of of("row", service.root)) service.data.put(set, key, stored);
 			const changes = of("change", service.root).map(([, change]) => change);
 			service.changes = new Changes(changes.sort((a, b) => a.id - b.id));
@@ -159,9 +158,9 @@ export class Vault {
 		}
 	}
 
-	#newData(metadata, definitions) {
-		const data = new Data(parseMetadata(metadata));
-		if (data.meta.version !== "4.0") throw unsupported("an OData V2 service");
+	#newData({ root }, metadata, definitions) {
+		const meta = parseMetadata(metadata);
+		const data = new Data(meta.version === "4.0" ? v4(meta) : v2(meta, root));
 		for (const { set, filter } of definitions.values()) {
 			data.fetched.add(set);
 			if (!filter) data.complete.add(set);
@@ -269,16 +268,23 @@ export class Vault {
 		let complete = true, { changes, view } = service;
 		const failed = (error) => {
 			if (!error.final) complete = false;
-			return errorAnswer(error);
+			const told = errorAnswer(error);
+			return view ? view.dialect.answer(told, { method: "GET", url: "" }) : told;
 		};
 		const relative = (partUrl) => {
 			const { href } = new URL(partUrl, service.root);
 			return href.startsWith(service.root) ? href.slice(service.root.length) : partUrl;
 		};
-		const readOne = (partUrl) => {
+		const dialect = view?.dialect;
+		/** The engine's request for one of the app's */
+		const inner = (part) => {
+			if (!view) throw notStored(service.root);
+			return dialect.request({ ...part, url: relative(part.url) });
+		};
+		const readOne = (part) => {
 			try {
-				if (!view) throw notStored(service.root);
-				return read(view, relative(partUrl));
+				const asked = inner(part);
+				return dialect.answer(read(view, asked.url), asked);
 			} catch (error) {
 				return failed(error);
 			}
@@ -286,10 +292,12 @@ export class Vault {
 		/** All of them or none */
 		const writeAll = (parts) => {
 			try {
-				if (!view) throw notStored(service.root);
 				const draft = changes.copy(), group = draft.nextId;
-				const answers = parts.map((part) => ({ id: part.id,
-					answer: write(service.data, draft, { ...part, url: relative(part.url) }, group, final) }));
+				const answers = parts.map((part) => {
+					const asked = inner(part);
+					const done = write(service.data, draft, asked, group, final);
+					return { id: part.id, answer: dialect.answer(done, asked) };
+				});
 				view = draft.over(service.data);
 				changes = draft;
 				return answers;
@@ -301,11 +309,12 @@ export class Vault {
 		if (resource === "$batch") {
 			result = batchAnswer(batchRequests(headers["content-type"], body).map((part) => {
 				if (Array.isArray(part)) return writeAll(part);
-				if (READING.has(part.method)) return readOne(part.url);
+				if (READING.has(part.method)) return readOne(part);
 				const written = writeAll([part]);
 				return Array.isArray(written) ? written[0].answer : written;
 			}));
-		} else if (READING.has(method)) result = readOne(url);
+			result = dialect?.batch(result) ?? result;
+		} else if (READING.has(method)) result = readOne({ method, url, headers });
 		else {
 			const written = writeAll([{ method, url, headers, body }]);
 			result = Array.isArray(written) ? written[0].answer : written;
@@ -345,8 +354,8 @@ export class Vault {
 
 	async #updateAll(services = this.#services) {
 		for (const service of services.filter((s) => s.definitions.size)) {
-			const metadata = await this.#text(`${service.root}$metadata`);
-			const next = { ...service, metadata, data: this.#newData(metadata, new Map()) };
+			const metadata = await this.#text(service, `${service.root}$metadata`);
+			const next = { ...service, metadata, data: this.#newData(service, metadata, new Map()) };
 			const fetchedAt = new Date().toISOString();
 			const loaded = await Promise.all([...service.definitions.values()].map(async (old) => {
 				const definition = { ...old, fetchedAt };
@@ -366,7 +375,7 @@ export class Vault {
 			if (pending && !force) throw new ODataError(409, `${pending} changes are not sent yet`);
 			for (const service of this.#services.filter((s) => s.data)) {
 				const definitions = new Map();
-				const data = this.#newData(service.metadata, definitions);
+				const data = this.#newData(service, service.metadata, definitions);
 				await this.#save(service, { data, definitions, changes: new Changes() });
 			}
 		});
@@ -440,7 +449,7 @@ export class Vault {
 	}
 
 	async #fetchToken(service) {
-		const response = await this.#raw(service.root, { method: "HEAD", headers: { "X-CSRF-Token": "Fetch" } });
+		const response = await this.#raw(service, service.root, { method: "HEAD", headers: { "X-CSRF-Token": "Fetch" } });
 		service.token = response.headers.get("X-CSRF-Token");
 	}
 
@@ -452,7 +461,7 @@ export class Vault {
 	 */
 	async #request(service, path, { method = "GET", headers = {}, body } = {}, again = true) {
 		const token = method !== "GET" && service.token ? { "X-CSRF-Token": service.token } : {};
-		const response = await this.#raw(`${service.root}${path}`, { method, body, headers: { ...headers, ...token } });
+		const response = await this.#raw(service, `${service.root}${path}`, { method, body, headers: { ...headers, ...token } });
 		if (again && response.status === 403 && /required/i.test(response.headers.get("X-CSRF-Token") ?? "")) {
 			await this.#fetchToken(service); // it was too old
 			return this.#request(service, path, { method, headers, body }, false);
@@ -492,8 +501,8 @@ export class Vault {
 		const found = [];
 		for (const service of candidates) {
 			if (!service.metadata) {
-				const metadata = await this.#text(`${service.root}$metadata`);
-				await this.#save(service, { metadata, data: this.#newData(metadata, service.definitions) });
+				const metadata = await this.#text(service, `${service.root}$metadata`);
+				await this.#save(service, { metadata, data: this.#newData(service, metadata, service.definitions) });
 			}
 			if (service.data.meta.sets[set]) found.push(service);
 		}
@@ -504,13 +513,14 @@ export class Vault {
 
 	/**
 	 * A request to the server, past the wrap.
+	 * @param {{ data: Data | null }} service
 	 * @param {string} url
 	 * @param {{ method?: string, headers?: Record<string, string>, body?: string }} [options]
 	 */
-	async #raw(url, { headers = {}, ...options } = {}) {
+	async #raw({ data }, url, { headers = {}, ...options } = {}) {
 		let response;
 		try {
-			const all = { ...READ_HEADERS, ...headers, ...await this.#headers() };
+			const all = { ...data?.dialect.headers, ...headers, ...await this.#headers() };
 			response = await this.#send(url, { ...options, headers: all, credentials: "include" });
 		} catch (error) {
 			this.#reached(false);
@@ -520,13 +530,16 @@ export class Vault {
 		return response;
 	}
 
-	async #text(url) {
-		const response = await this.#raw(url, url.endsWith("$metadata") ? { headers: { Accept: "application/xml" } } : {});
+	async #text(service, url) {
+		const isMetadata = url.endsWith("$metadata");
+		const response = await this.#raw(isMetadata ? { data: null } : service, url,
+			isMetadata ? { headers: { Accept: "application/xml" } } : {});
 		const text = await response.text();
 		if (response.ok) return text;
 		let message = response.statusText;
 		try {
 			message = JSON.parse(text).error.message;
+			message = message.value ?? message; // V2
 		} catch { /* no OData error: the status has to do */ }
 		throw new ODataError(response.status, message || `HTTP ${response.status}`);
 	}
@@ -535,14 +548,15 @@ export class Vault {
 	 * All pages of a definition.
 	 * @returns {Promise<Map<string, Map<string, { row: object, links: Record<string, string[]> }>>>}  set → key → row
 	 */
-	async #load({ root, data }, /** @type {Definition} */ { set, filter, expand }) {
+	async #load(service, /** @type {Definition} */ { set, filter, expand }) {
+		const { root, data } = service, { dialect } = data;
 		const loaded = new Map();
-		const pages = async (url) => {
+		const pages = async (owner, url) => {
 			const rows = [];
 			for (let next = url; next;) {
-				const page = JSON.parse(await this.#text(next));
-				rows.push(...page.value);
-				next = page["@odata.nextLink"] ? new URL(page["@odata.nextLink"], root).href : null;
+				const page = dialect.page(owner, JSON.parse(await this.#text(service, next)));
+				rows.push(...page.rows);
+				next = page.next && new URL(page.next, root).href;
 			}
 			return rows;
 		};
@@ -554,8 +568,8 @@ export class Vault {
 				if (nav) {
 					const more = raw[`${field}@odata.nextLink`];
 					const children = [value ?? []].flat();
-					if (more) children.push(...await pages(new URL(more, root).href));
 					const target = data.navigation(owner, field).set;
+					if (more) children.push(...await pages(target, new URL(more, root).href));
 					links[field] = [];
 					for (const child of children) links[field].push(await take(target, child));
 				} else if (!field.includes("@") || field === "@odata.etag") {
@@ -570,7 +584,7 @@ export class Vault {
 		};
 		const query = Object.entries({ $filter: filter, $expand: expand }).filter(([, value]) => value)
 			.map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join("&");
-		for (const raw of await pages(`${root}${set}${query ? `?${query}` : ""}`)) await take(set, raw);
+		for (const raw of await pages(set, `${root}${set}${query ? `?${query}` : ""}`)) await take(set, raw);
 		return loaded;
 	}
 
@@ -578,7 +592,7 @@ export class Vault {
 	async #keep(service, metadata, loaded) {
 		const definitions = new Map(service.definitions);
 		for (const [definition] of loaded) definitions.set(definition.name, definition);
-		const data = this.#newData(metadata, definitions);
+		const data = this.#newData(service, metadata, definitions);
 		const replaced = new Set(loaded.map(([definition]) => definition.name));
 		for (const [set, rows] of service.data?.sets ?? []) {
 			if (!data.meta.sets[set]) continue; // the service no longer has it
@@ -666,8 +680,10 @@ export class Vault {
 	async fields(set, service) {
 		const { data } = await this.#serviceWith(set, service);
 		const { properties, labels } = data.info(set);
-		return Object.entries(properties).filter(([, type]) => type?.startsWith("Edm."))
-			.map(([name, type]) => ({ name, type, label: labels[name] ?? name }));
+		return Object.keys(properties).filter((name) => properties[name]?.startsWith("Edm."))
+			.map((name) => ({
+				name, type: data.dialect.typeOf(set, name), label: labels[name] ?? name, version: data.meta.version
+			}));
 	}
 
 	/** Calls back with the state after each change. @returns {() => void}  ends it */
