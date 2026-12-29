@@ -1,4 +1,4 @@
-<mvc:View xmlns="sap.m" xmlns:mvc="sap.ui.core.mvc" xmlns:tnt="sap.tnt" xmlns:v="ui5.odata.vault"
+<mvc:View xmlns="sap.m" xmlns:mvc="sap.ui.core.mvc" xmlns:tnt="sap.tnt"
 	controllerName="shop.v2.controller.App" displayBlock="true" height="100%">
 	<tnt:ToolPage id="toolPage">
 		<tnt:header>
@@ -16,7 +16,8 @@
 					<tnt:NavigationList>
 						<tnt:NavigationListItem key="offline" icon="sap-icon://synchronize" text="{i18n>offlineData}">
 							<tnt:tag>
-								<v:Status/>
+								<ObjectStatus inverted="true" text="{vault>/status/text}" state="{vault>/status/state}"
+									visible="{= !!${vault>/status/text} }"/>
 							</tnt:tag>
 						</tnt:NavigationListItem>
 					</tnt:NavigationList>

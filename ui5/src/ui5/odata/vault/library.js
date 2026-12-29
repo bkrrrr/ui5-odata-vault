@@ -1,4 +1,4 @@
-// Optional for offline data: the view OfflineData, and single controls.
+// Optional for offline data: the view OfflineData.
 sap.ui.define(["sap/ui/core/Lib", "sap/ui/core/library", "sap/m/library"], (Library) => {
 	"use strict";
 
@@ -9,9 +9,7 @@ sap.ui.define(["sap/ui/core/Lib", "sap/ui/core/library", "sap/m/library"], (Libr
 		dependencies: ["sap.ui.core", "sap.m"],
 		types: [],
 		interfaces: [],
-		controls: [
-			"ui5.odata.vault.FetchButton", "ui5.odata.vault.ResetButton", "ui5.odata.vault.Status", "ui5.odata.vault.SyncButton"
-		],
+		controls: [],
 		elements: [],
 		noLibraryCSS: true
 	});

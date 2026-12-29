@@ -92,17 +92,20 @@ it into a page of your app, for example next to the settings:
 </Page>
 ```
 
-`<v:Status/>` (`xmlns:v="ui5.odata.vault"`) is a small text that is only there when there is something to say: "Offline",
-"2 not sent", "1 to decide". It fits as the `tag` of a side navigation's item:
+The model `vault` has a text for when there is something to say: "Offline", "2 not sent", "1 to decide". It fits as the
+`tag` of a side navigation's item:
 
 ```xml
 <tnt:NavigationListItem key="offline" icon="sap-icon://synchronize" text="Offline Data">
-	<tnt:tag><v:Status/></tnt:tag>
+	<tnt:tag>
+		<ObjectStatus inverted="true" text="{vault>/status/text}" state="{vault>/status/state}"
+			visible="{= !!${vault>/status/text} }"/>
+	</tnt:tag>
 </tnt:NavigationListItem>
 ```
 
-For a page of your own there are the buttons `SyncButton`, `FetchButton` (with `filterDialog="true"` it asks which records)
-and `ResetButton`, and `Vault.getModel()`, a JSON model with `online`, `busy`, `problem` (why the last sync failed),
+For a page of your own, bind to this model and call the vault (below). It is a JSON model with `online`, `busy` (for a
+control's `busy`), `problem` (why the last sync failed),
 `sets` (`set`, `with`, `filter`, `rows`, `fetchedAt`, `pending`, `conflicts`), `pending` and `conflicts` (numbers) and
 `changes` (`id`, `set`, `title`, `kind`, `state`, `message`, `fields`).
 

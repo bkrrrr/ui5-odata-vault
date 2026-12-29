@@ -1,6 +1,6 @@
 // The test app in a browser: its views and controller know nothing of the vault.
 import { expect, test } from "@playwright/test";
-import { button, cutServer, goOffline, loaded, navigate, stored, tag } from "./page.js";
+import { button, chooseRecords, cutServer, goOffline, loaded, navigate, stored, tag } from "./page.js";
 
 const rows = (page) => page.locator("[id$='orders--table'] tbody tr.sapMListTblRow");
 const numbers = async (page) => (await rows(page).locator("td:nth-child(2)").allInnerTexts()).map((t) => t.trim());
@@ -64,8 +64,7 @@ test("the app starts without the server, from what an earlier visit fetched", as
 test("choose which records to keep, sync, and remove everything", async ({ page }) => {
 	await page.goto("/app/index.html?vault=local");
 	await loaded(page);
-	await button(stored(page, "Orders"), "Choose Which Records to Keep").click();
-	const dialog = page.getByRole("dialog", { name: "Fetch Data" });
+	const dialog = await chooseRecords(page, "Orders");
 	await dialog.getByRole("textbox", { name: "Title" }).fill("Desk");
 	await dialog.getByRole("spinbutton", { name: "Order number" }).last().fill("1010");
 	await button(dialog, "Fetch").click();

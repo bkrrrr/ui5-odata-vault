@@ -40,3 +40,14 @@ export async function loaded(page) {
 	await navigate(page, "Offline Data");
 	await expect(stored(page, "Orders")).toContainText("Synced");
 }
+
+/** The filter dialog of an entity set, fully open: until then UI5 can still move the focus to the first field */
+export async function chooseRecords(page, set) {
+	await button(stored(page, set), "Choose Which Records to Keep").click();
+	const dialog = page.getByRole("dialog", { name: "Fetch Data" });
+	await expect.poll(() => dialog.evaluate((element) => {
+		const { oPopup } = sap.ui.require("sap/ui/core/Element").closestTo(element);
+		return oPopup.getOpenState();
+	})).toBe("OPEN");
+	return dialog;
+}

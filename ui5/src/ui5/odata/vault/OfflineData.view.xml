@@ -1,4 +1,4 @@
-<mvc:View xmlns="sap.m" xmlns:core="sap.ui.core" xmlns:mvc="sap.ui.core.mvc" xmlns:v="ui5.odata.vault"
+<mvc:View xmlns="sap.m" xmlns:core="sap.ui.core" xmlns:mvc="sap.ui.core.mvc"
 	core:require="{
 		DateTimeOffset: 'sap/ui/model/odata/type/DateTimeOffset',
 		formatMessage: 'sap/base/strings/formatMessage'
@@ -11,15 +11,16 @@
 	<IconTabBar id="tabs" expandable="false" class="sapUiResponsiveContentPadding">
 		<items>
 			<IconTabFilter key="data" text="{i18n>dataTab}">
-				<Table id="sets" ariaLabelledBy="dataTitle" noDataText="{i18n>noData}" items="{
+				<Table id="sets" busy="{vault>/busy}" ariaLabelledBy="dataTitle" noDataText="{i18n>noData}" items="{
 						path: 'vault>/sets', sorter: { path: 'service', group: '.groupByService' }
 					}">
 					<headerToolbar>
 						<Toolbar>
 							<core:InvisibleText id="dataTitle" text="{i18n>dataTitle}"/>
 							<ToolbarSpacer/>
-							<v:SyncButton id="sync" type="Transparent" busy="{vault>/busy}" enabled="{vault>/online}"/>
-							<v:ResetButton id="reset" type="Transparent"/>
+							<Button id="sync" icon="sap-icon://synchronize" text="{i18n>sync}" type="Transparent"
+								press=".onSync" enabled="{vault>/online}"/>
+							<Button id="reset" text="{i18n>reset}" type="Transparent" press=".onReset"/>
 						</Toolbar>
 					</headerToolbar>
 					<columns>
@@ -48,15 +49,14 @@
 								path: 'vault>fetchedAt', type: 'DateTimeOffset', constraints: { V4: true, precision: 3 },
 								formatOptions: { style: 'medium' }
 							}"/>
-							<v:FetchButton icon="sap-icon://filter" text="" type="Transparent" tooltip="{i18n>chooseRecords}"
-								entitySet="{vault>set}" service="{vault>service}" selectionName="{vault>name}"
-								expand="{vault>expand}" filterDialog="true" visible="{= !${vault>with} }" enabled="{vault>/online}"/>
+							<Button icon="sap-icon://filter" type="Transparent" tooltip="{i18n>chooseRecords}" press=".onChoose"
+								visible="{= !${vault>with} }" enabled="{vault>/online}"/>
 						</ColumnListItem>
 					</items>
 				</Table>
 			</IconTabFilter>
 			<IconTabFilter key="changes" text="{i18n>changesTab}" count="{vault>/pending}">
-				<List id="changes" items="{vault>/changes}" noDataText="{i18n>noChanges}">
+				<List id="changes" busy="{vault>/busy}" items="{vault>/changes}" noDataText="{i18n>noChanges}">
 					<CustomListItem>
 						<VBox class="sapUiSmallMargin">
 							<HBox justifyContent="SpaceBetween" wrap="Wrap" columnGap="1rem">

@@ -16,6 +16,7 @@ Offline data for UI5 apps, and a recorder for the OData data an app reads.
 - Unsupported OData gives a clear error, never a wrong result. The engine answers like the server: add each new query
   to the list in `test/unit/engine.spec.js` (V2: `v2.spec.js`), which compares both.
 - The vault works by itself. What a person needs to see or decide is in the view `OfflineData`, nothing in headers.
+- No custom controls: standard ones, bound to the model `vault` (`busy` too, never `setBusy`).
 - UI5: one list per page; views and dialogs in XML (views, fragments), logic in their controllers, no controls built in JavaScript, no
   custom CSS. Library texts in English and German.
 - `test/unit/traffic/`: real traffic of a test system with sample data.
