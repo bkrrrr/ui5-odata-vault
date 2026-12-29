@@ -1,0 +1,31 @@
+// The service with its sample data, OpenUI5, the app and the package's sources on one port.
+//   POST /test/reset   the sample data again
+import cds from "@sap/cds";
+import express from "express";
+import { resources } from "@abnamo/openui5";
+import { fileURLToPath } from "node:url";
+import data from "./data.js";
+
+const folder = (path) => fileURLToPath(new URL(path, import.meta.url));
+cds.root = folder(".");
+const { DELETE, INSERT } = cds.ql;
+
+const fill = async () => {
+	for (const [entity, rows] of Object.entries(data)) {
+		await cds.run(DELETE.from(entity));
+		await cds.run(INSERT.into(entity).entries(rows));
+	}
+};
+
+cds.on("bootstrap", (app) => {
+	app.post("/test/reset", async (_, response) => {
+		await fill();
+		response.sendStatus(204);
+	});
+	app.use("/resources", express.static(folder("../../ui5/src")), express.static(resources));
+	app.use("/src", express.static(folder("../../src")));
+	app.use("/app", express.static(folder("app/webapp")));
+});
+cds.on("served", fill);
+
+await cds.server({ port: process.env.PORT ?? 8766, in_memory: true });
