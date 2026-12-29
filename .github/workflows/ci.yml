@@ -30,7 +30,8 @@ jobs:
 
   publish:
     needs: [test]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # off until the repository variable NPM_PUBLISH is "true" (the first version is published by hand)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.NPM_PUBLISH == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
