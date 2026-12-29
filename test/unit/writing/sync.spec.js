@@ -13,7 +13,7 @@ test.beforeEach(async ({ request }) => {
 /** A vault with all orders, and someone else who works on the server directly */
 async function open(baseURL, options) {
 	const all = await openVault({ baseURL, ...options });
-	const { vault, scope } = all;
+	const { scope } = all;
 	const other = async (method, path, body) => {
 		const url = `${baseURL}${path.startsWith("/") ? "" : ROOT}${path}`;
 		const current = method === "GET" ? null : await fetch(url).then((r) => r.headers.get("etag"));
@@ -22,7 +22,8 @@ async function open(baseURL, options) {
 		const text = await response.text();
 		return { status: response.status, body: text && JSON.parse(text) };
 	};
-	return { ...all, other, offline: () => { scope.navigator.onLine = false; }, online: () => { scope.navigator.onLine = true; } };
+	const online = (onLine) => () => { scope.navigator.onLine = onLine; };
+	return { ...all, other, offline: online(false), online: online(true) };
 }
 const openOrders = async (baseURL, options) => {
 	const all = await open(baseURL, options);
@@ -199,8 +200,8 @@ for (const when of ["before", "after"]) {
 		online();
 		breakOnce(scope, when);
 		await expect(vault.sync()).rejects.toThrow("cannot be reached");
-		expect(vault.state.pending).toBe(2);
-		expect(await vault.sync()).toEqual({ sent: 2, open: 0 });
+		expect(vault.state.pending).toBe(3); // the item counts too
+		expect(await vault.sync()).toEqual({ sent: 3, open: 0 });
 		expect((await other("GET", "Orders?$filter=number eq 2000&$expand=items")).body.value).toMatchObject([
 			{ title: "once", items: [{ product: "Nut" }] }
 		]);
@@ -229,8 +230,8 @@ test("a change set is done as a whole, here and on the server", async ({ baseURL
 	const { vault, scope, other, offline, online } = await openOrders(baseURL);
 	const batch = async (...requests) => {
 		const parts = requests.map(([method, url, body], i) => ["--set", "Content-Type: application/http",
-			"Content-Transfer-Encoding: binary", `Content-ID: ${i}.0`, "", `${method} ${url} HTTP/1.1`, "Content-Type: application/json", "",
-			JSON.stringify(body)].join("\r\n"));
+			"Content-Transfer-Encoding: binary", `Content-ID: ${i}.0`, "", `${method} ${url} HTTP/1.1`,
+			"Content-Type: application/json", "", JSON.stringify(body)].join("\r\n"));
 		const response = await scope.fetch(`${baseURL}${ROOT}$batch`, { method: "POST",
 			headers: { "Content-Type": "multipart/mixed;boundary=all" },
 			body: ["--all", "Content-Type: multipart/mixed;boundary=set", "", ...parts, "--set--", "--all--", ""].join("\r\n") });
@@ -255,7 +256,8 @@ test("a change set is done as a whole, here and on the server", async ({ baseURL
 test("online, changes go straight to the server, and the stored rows follow", async ({ baseURL }) => {
 	const { vault, scope, send, get } = await openOrders(baseURL);
 	const { body } = await get(`Orders(${FIRST})`);
-	expect((await send("PATCH", `Orders(${FIRST})`, { title: "direct" }, { "If-Match": body["@odata.etag"] })).status).toBe(200);
+	const direct = await send("PATCH", `Orders(${FIRST})`, { title: "direct" }, { "If-Match": body["@odata.etag"] });
+	expect(direct.status).toBe(200);
 	expect(vault.state.pending).toBe(0);
 	await vault.update(); // comes after the reload the change started
 	scope.navigator.onLine = false;

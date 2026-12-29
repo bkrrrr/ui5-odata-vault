@@ -87,7 +87,8 @@ function batchOf(data, changes, group) {
 	});
 	const type = `multipart/mixed;boundary=${set}`;
 	const body = [`--${boundary}`, `Content-Type: ${type}`, "", ...parts, `--${set}--`, `--${boundary}--`, ""].join("\r\n");
-	return { body, headers: { "Content-Type": `multipart/mixed;boundary=${boundary}`, "MIME-Version": "1.0" } };
+	const headers = { Accept: "multipart/mixed", "Content-Type": `multipart/mixed;boundary=${boundary}`, "MIME-Version": "1.0" };
+	return { body, headers };
 }
 
 /** The answers to a group's requests by their order, or the one error for all of them */

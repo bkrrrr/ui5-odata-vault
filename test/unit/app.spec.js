@@ -1,7 +1,7 @@
 // The test app in a browser: its views and controller know nothing of the vault.
 import { expect, test } from "@playwright/test";
 
-const rows = (page) => page.locator("[id$='--orders'] tbody tr.sapMListTblRow");
+const rows = (page) => page.locator("[id$='orders--orders'] tbody tr.sapMListTblRow");
 const numbers = async (page) => (await rows(page).locator("td:nth-child(2)").allInnerTexts()).map((t) => t.trim());
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 

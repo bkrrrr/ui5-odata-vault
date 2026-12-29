@@ -268,7 +268,7 @@ export class Vault {
 
 		let complete = true, { changes, view } = service;
 		const failed = (error) => {
-			complete = false;
+			if (!error.final) complete = false;
 			return errorAnswer(error);
 		};
 		const relative = (partUrl) => {
@@ -633,7 +633,8 @@ export class Vault {
 			service: root, name: d.name, set: d.set, filter: d.filter, fetchedAt: d.fetchedAt,
 			rows: [...data.sets.get(d.set)?.values() ?? []].filter((s) => s.from.includes(d.name)).length
 		})));
-		const changes = this.#services.flatMap((service) => service.changes.list.map((c) => this.#changeInfo(service, c)));
+		const changes = this.#services.flatMap((service) => service.changes.list
+			.map((change) => this.#changeInfo(service, change)));
 		return {
 			online: this.#hasNetwork && this.#reachable, busy: this.#busy > 0,
 			lastFetch: sets.map((s) => s.fetchedAt).sort()[0] ?? null, sets,

@@ -9,6 +9,8 @@ export class ODataError extends Error {
 		super(message);
 		this.name = "ODataError";
 		this.status = status;
+		/** The server must not be asked instead */
+		this.final = false;
 	}
 }
 

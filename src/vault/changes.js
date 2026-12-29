@@ -166,7 +166,9 @@ export function write(base, changes, { method, url, body }, group, anySet) {
 	const known = changes.find(set, key);
 	if (known) {
 		if (known.state === "sending" || known.state === "unclear") {
-			throw new ODataError(409, "The connection broke while this was being sent. Sync first, then change it.");
+			const error = new ODataError(409, "The connection broke while this was being sent. Sync first, then change it.");
+			error.final = true; // the server may have it, or get it later
+			throw error;
 		}
 		changes.join(known.group, group);
 	}

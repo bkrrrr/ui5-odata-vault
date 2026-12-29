@@ -2,7 +2,7 @@
 import { expect, test } from "@playwright/test";
 
 const button = (page, name) => page.getByRole("button", { name, exact: true });
-const row = (page, text) => page.locator("[id$='--orders'] tbody tr.sapMListTblRow").filter({ hasText: text });
+const row = (page, text) => page.locator("[id$='orders--orders'] tbody tr.sapMListTblRow").filter({ hasText: text });
 const title = (page) => page.getByRole("textbox", { name: "Title" });
 
 test.beforeEach(async ({ page, request }) => {
@@ -79,8 +79,10 @@ test("the services come from the manifest: both models work offline", async ({ p
 	const stock = page.locator("[id$='--stock'] tbody tr.sapMListTblRow");
 	await expect(stock).toHaveCount(3);
 	await context.setOffline(true);
-	await page.evaluate(() => sap.ui.require("sap/ui/core/Element").getElementById("container")
-		?.getComponentInstance?.().getModel("stock").refresh());
+	await button(page, "Changes (0)").click(); // the dialog works without changes too
+	await button(page.getByRole("dialog", { name: "Unsent Changes" }), "Close").click();
+	await page.evaluate(() => globalThis.sap.ui.require("sap/ui/core/Component").registry
+		.filter((c) => c.isA("shop.orders.Component"))[0].getModel("stock").refresh());
 	await expect(stock).toHaveCount(3);
 	await expect(stock.first()).toContainText("Part 0");
 });
