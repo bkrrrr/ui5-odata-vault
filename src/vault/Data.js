@@ -1,0 +1,134 @@
+// The stored rows of one service, in memory: entity set → key → row, and how the sets belong together.
+// A row that was read through an $expand is stored in its own set, once.
+
+import { ODataError, notStored, unsupported } from "./errors.js";
+
+/**
+ * @typedef {object} StoredRow
+ * @property {Record<string, any>} row  the entity's own fields, "@odata.etag" included
+ * @property {Record<string, string[]>} links  navigation → keys of the rows an $expand returned for it
+ * @property {string[]} from  the fetches that returned it (their names)
+ */
+
+export class Data {
+	/** @param {import("../record/metadata.js").ServiceMetadata} meta */
+	constructor(meta) {
+		this.meta = meta;
+		/** @type {Map<string, Map<string, StoredRow>>} */
+		this.sets = new Map();
+		/** Entity sets a fetch without $filter has loaded: what is not here does not exist */
+		this.complete = new Set();
+		/** Entity sets a fetch asked for by name (not only through an $expand) */
+		this.fetched = new Set();
+		this.indexes = new Map();
+	}
+
+	info(set) {
+		const info = this.meta.sets[set];
+		if (!info) throw new ODataError(404, `There is no entity set "${set}"`);
+		return info;
+	}
+
+	keyOf(set, row) {
+		const values = this.info(set).keys.map((k) => row[k]);
+		if (values.some((v) => v === undefined)) throw new ODataError(400, `A row of ${set} without its key`);
+		return JSON.stringify(values);
+	}
+
+	put(set, key, stored) {
+		if (!this.sets.has(set)) this.sets.set(set, new Map());
+		this.sets.get(set).set(key, stored);
+		this.indexes.clear();
+	}
+
+	remove(set, key) {
+		this.sets.get(set)?.delete(key);
+		this.indexes.clear();
+	}
+
+	get(set, key) {
+		return this.sets.get(set)?.get(key) ?? null;
+	}
+
+	/** All rows of a set, for a list: only of a set that was fetched */
+	list(set) {
+		this.info(set);
+		if (!this.fetched.has(set)) throw notStored(`the list ${set}`);
+		return [...this.sets.get(set)?.values() ?? []].map((s) => s.row);
+	}
+
+	/** @returns {{ set: string, many: boolean, join: [string, string][] | undefined }} */
+	navigation(set, name) {
+		const info = this.info(set);
+		const nav = info.navigation[name];
+		if (!nav) throw new ODataError(400, `${set} has no navigation property "${name}"`);
+		if (!nav.set) throw unsupported(`${set}/${name}: it leads to no entity set`);
+		return { set: nav.set, many: nav.many, join: info.joins[name] };
+	}
+
+	/**
+	 * The rows a navigation property leads to: by the fields that connect the sets, else by what the
+	 * $expand returned when the row was fetched. An error when some of them may be missing.
+	 */
+	related(set, row, name) {
+		const nav = this.navigation(set, name);
+		const links = this.get(set, this.keyOf(set, row))?.links[name];
+		if (nav.join) {
+			const values = nav.join.map(([own]) => row[own]);
+			if (values.some((v) => v == null)) return [];
+			const rows = this.#index(nav.set, nav.join.map(([, other]) => other)).get(JSON.stringify(values)) ?? [];
+			if (!links && !this.complete.has(nav.set) && (nav.many || !rows.length)) {
+				throw notStored(`${set}/${name}. Fetch ${set} with $expand=${name}`);
+			}
+			return rows;
+		}
+		if (!links) throw notStored(`${set}/${name}. Fetch ${set} with $expand=${name}`);
+		return links.map((key) => this.get(nav.set, key)?.row).filter(Boolean);
+	}
+
+	/** The rows of a set by the values of some fields; built once, until the data changes */
+	#index(set, fields) {
+		const id = JSON.stringify([set, fields]);
+		if (!this.indexes.has(id)) {
+			const index = new Map();
+			for (const { row } of this.sets.get(set)?.values() ?? []) {
+				const value = JSON.stringify(fields.map((f) => row[f]));
+				if (index.has(value)) index.get(value).push(row);
+				else index.set(value, [row]);
+			}
+			this.indexes.set(id, index);
+		}
+		return this.indexes.get(id);
+	}
+
+	// ---------- paths in $filter and $orderby ----------
+
+	/** The entity set a path of navigation properties leads to */
+	target(set, path) {
+		return path.reduce((at, name) => this.navigation(at, name).set, set);
+	}
+
+	typeOf(set, path) {
+		const owner = this.target(set, path.slice(0, -1));
+		const type = this.info(owner).properties[path.at(-1)];
+		if (!type) throw new ODataError(400, `${owner} has no property "${path.at(-1)}"`);
+		if (!type.startsWith("Edm.")) throw unsupported(`${owner}/${path.at(-1)} of the type ${type}`);
+		return type;
+	}
+
+	/** The rows a path of navigation properties leads to */
+	many(set, row, path) {
+		let rows = [row], at = set;
+		for (const name of path) {
+			const from = at;
+			rows = rows.flatMap((r) => this.related(from, r, name));
+			at = this.navigation(at, name).set;
+		}
+		return { set: at, rows };
+	}
+
+	read(set, row, path) {
+		const { rows } = path.length > 1 ? this.many(set, row, path.slice(0, -1)) : { rows: [row] };
+		return rows[0]?.[path.at(-1)] ?? null;
+	}
+}

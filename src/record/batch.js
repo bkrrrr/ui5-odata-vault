@@ -45,7 +45,7 @@ export function parseMultipart(contentType, text) {
 }
 
 /** An application/http part: "GET Set HTTP/1.1" or "HTTP/1.1 200 OK", its headers and body. */
-function httpMessage(text) {
+export function httpMessage(text) {
 	const [head, body] = headAndBody(text.replace(/^\s+/, ""));
 	const [first, ...rest] = head.split(/\r?\n/);
 	return { first, headers: headersOf(rest.join("\n")), body: body.replace(/\s+$/, "") || null };

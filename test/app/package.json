@@ -1,0 +1,11 @@
+{
+  "name": "ui5-odata-vault-test-app",
+  "private": true,
+  "description": "The service and the app the tests use; not published",
+  "cds": {
+    "requires": {
+      "db": { "kind": "sqlite", "credentials": { "url": ":memory:" } },
+      "auth": { "kind": "dummy" }
+    }
+  }
+}

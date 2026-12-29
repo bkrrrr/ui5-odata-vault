@@ -10,6 +10,9 @@ import { all, childrenOf, parseXml } from "./xml.js";
  * @property {string[]} keys
  * @property {Record<string, string>} properties  name → Edm type
  * @property {Record<string, { set: string | null, many: boolean }>} navigation  name → the set it leads to
+ * @property {Record<string, [string, string][]>} joins  V4: navigation → [own field, field of the other set]
+ *   pairs, from the referential constraints (its own, or those of the way back)
+ * @property {Record<string, string>} labels  field → its label (Common.Label written at the field, sap:label)
  * @property {string[]} personal  fields that hold personal data (annotations, sap:semantics)
  *
  * @typedef {object} ServiceMetadata
@@ -24,6 +27,10 @@ import { all, childrenOf, parseXml } from "./xml.js";
 const PERSONAL_TERMS = /(?:^|\.)(?:PersonalData(?:\.v1)?\.(?:IsPotentiallyPersonal|IsPotentiallySensitive))$/;
 const PERSONAL_SEMANTICS = new Set(["email", "tel", "givenname", "familyname", "middlename", "name", "nickname",
 	"honorific", "suffix", "street", "city", "zip", "country", "bday", "pobox", "org", "title"]);
+
+/** The text of a Common.Label written directly in an element */
+const labelIn = (element) => childrenOf(element, "Annotation")
+	.find((a) => /\.Label$/.test(a.attrs.Term ?? ""))?.attrs.String;
 
 /**
  * @param {string} xml  the $metadata document
@@ -57,8 +64,12 @@ export function parseMetadata(xml) {
 					|| childrenOf(p, "Annotation").some((a) => PERSONAL_TERMS.test(qualify(a.attrs.Term ?? "")))).map((p) => p.attrs.Name),
 				nav: childrenOf(t, "NavigationProperty").map((n) => ({
 					name: n.attrs.Name, type: n.attrs.Type && qualify(strip(n.attrs.Type)), many: /^Collection\(/.test(n.attrs.Type ?? ""),
+					partner: n.attrs.Partner,
+					constraints: childrenOf(n, "ReferentialConstraint").map((c) => [c.attrs.Property, c.attrs.ReferencedProperty]),
 					relationship: n.attrs.Relationship && qualify(n.attrs.Relationship), toRole: n.attrs.ToRole
 				})),
+				labels: Object.fromEntries(childrenOf(t, "Property")
+					.map((p) => [p.attrs.Name, p.attrs.label ?? labelIn(p)]).filter(([, l]) => l)),
 				base: t.attrs.BaseType && qualify(t.attrs.BaseType)
 			});
 		}
@@ -70,6 +81,8 @@ export function parseMetadata(xml) {
 	// personal data from Annotations blocks: Target="ns.Type/Property"
 	for (const block of all(root, "Annotations")) {
 		const [target, prop] = (block.attrs.Target ?? "").split("/");
+		const label = labelIn(block);
+		if (prop && label && types.has(qualify(target))) types.get(qualify(target)).labels[prop] = label;
 		if (!prop || !childrenOf(block, "Annotation").some((a) => PERSONAL_TERMS.test(qualify(a.attrs.Term ?? "")))) continue;
 		types.get(qualify(target))?.personal.push(prop);
 	}
@@ -80,6 +93,7 @@ export function parseMetadata(xml) {
 		return {
 			keys: t.keys ?? base?.keys ?? [],
 			properties: { ...base?.properties, ...t.properties },
+			labels: { ...base?.labels, ...t.labels },
 			personal: [...new Set([...(base?.personal ?? []), ...t.personal])],
 			nav: [...(base?.nav ?? []), ...t.nav]
 		};
@@ -94,7 +108,9 @@ export function parseMetadata(xml) {
 			const type = qualify(s.attrs.EntityType ?? s.attrs.Type);
 			bindings.set(s.attrs.Name, Object.fromEntries(childrenOf(s, "NavigationPropertyBinding").map((b) =>
 				[b.attrs.Path, b.attrs.Target.split("/").at(-1)])));
-			sets[s.attrs.Name] = { type, keys: [], properties: {}, navigation: {}, personal: [] };
+			sets[s.attrs.Name] = {
+				type, keys: [], properties: {}, navigation: {}, joins: {}, labels: {}, personal: []
+			};
 			setOfType[type] ??= s.attrs.Name;
 		}
 		for (const a of childrenOf(container, "AssociationSet")) {
@@ -107,10 +123,15 @@ export function parseMetadata(xml) {
 		set.keys = t.keys;
 		set.properties = t.properties;
 		set.personal = t.personal;
+		set.labels = t.labels;
 		for (const nav of t.nav) {
 			if (version === "4.0") {
 				const target = bindings.get(name)?.[nav.name] ?? setOfType[nav.type] ?? null;
 				set.navigation[nav.name] = { set: target, many: nav.many };
+				const back = nav.partner && resolved(nav.type)?.nav.find((n) => n.name === nav.partner);
+				const join = nav.constraints.length ? nav.constraints
+					: back?.constraints.map(([own, other]) => [other, own]);
+				if (join?.length) set.joins[nav.name] = join;
 			} else {
 				const end = associations.get(nav.relationship)?.[nav.toRole];
 				const target = assocSets.get(nav.relationship)?.[nav.toRole] ?? (end && setOfType[end.type]) ?? null;

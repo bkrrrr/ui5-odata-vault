@@ -13,6 +13,11 @@ export default [
 		}
 	},
 	{
+		// runs in the page
+		files: ["src/vault/**/*.js"],
+		languageOptions: { globals: globals.browser }
+	},
+	{
 		// functions passed to page.evaluate() run in the page
 		files: ["test/**/*.js"],
 		languageOptions: { globals: { ...globals.node, document: "readonly" } }
