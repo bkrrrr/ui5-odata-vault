@@ -10,9 +10,9 @@ test.beforeEach(async ({ page, request }) => {
 	await page.goto("/app/index.html");
 	await expect(page.getByText("Orders (47)")).toBeVisible();
 	await button(page, "Fetch").click();
-	await expect(page.getByText("47 orders kept")).toBeVisible();
+	await expect(page.getByText("Orders: 47", { exact: true })).toBeVisible();
 	await button(page, "Fetch Stock").click();
-	await expect(button(page, "Fetch Stock")).toBeEnabled();
+	await expect(page.getByText("Stock: 5", { exact: true })).toBeVisible();
 });
 
 async function changeTitle(page, number, text) {

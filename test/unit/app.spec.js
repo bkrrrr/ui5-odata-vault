@@ -7,7 +7,7 @@ const numbers = async (page) => (await rows(page).locator("td:nth-child(2)").all
 
 async function fetchOrders(page) {
 	await button(page, "Fetch").click();
-	await expect(page.getByText("47 orders kept")).toBeVisible();
+	await expect(page.getByText("Orders: 47", { exact: true })).toBeVisible();
 }
 
 for (const file of ["plain.html", "index.html"]) {
@@ -62,9 +62,9 @@ test("fetch with filter, update and reset", async ({ page }) => {
 	await dialog.getByRole("textbox", { name: "Title" }).fill("Desk");
 	await dialog.getByRole("spinbutton", { name: "Order number" }).last().fill("1010");
 	await button(dialog, "Fetch").click();
-	await expect(page.getByText("3 orders kept")).toBeVisible();
+	await expect(page.getByText("Orders: 3", { exact: true })).toBeVisible();
 	await button(page, "Update").click();
-	await expect(page.getByText("3 orders kept")).toBeVisible();
+	await expect(page.getByText("Orders: 3", { exact: true })).toBeVisible();
 	await button(page, "Reset").click();
 	await button(page, "Remove").click();
 	await expect(page.getByText(/· No offline data$/)).toBeVisible();

@@ -20,8 +20,9 @@
 			<core:ComponentContainer id="app" usage="orders" manifest="true" async="true" height="100%"/>
 			<footer>
 				<Toolbar>
-					<Text id="rows" text="{ parts: ['i18n>ordersKept', { path: 'vault>/sets/0/rows' }], formatter: 'formatMessage' }"
-						visible="{= ${vault>/sets}.length > 0 }"/>
+					<HBox id="sets" columnGap="1rem" items="{vault>/sets}">
+						<Text text="{ parts: ['i18n>setKept', 'vault>name', 'vault>rows'], formatter: 'formatMessage' }"/>
+					</HBox>
 				</Toolbar>
 			</footer>
 		</Page>
