@@ -114,7 +114,8 @@ export function v2(outer, root) {
 		if (!outer.sets[set]) throw new ODataError(404, `There is no entity set "${set}"`);
 		return outer.sets[set];
 	};
-	const mapped = (object, change) => Object.fromEntries(Object.entries(object).map(([name, value]) => [name, change(value)]));
+	const mapped = (object, change) => Object.fromEntries(Object.entries(object)
+		.map(([name, value]) => [name, change(value)]));
 	const meta = { ...outer, sets: mapped(outer.sets, (set) => (
 		{ ...set, properties: mapped(set.properties, (type) => TYPES[type] ?? type) })) };
 
