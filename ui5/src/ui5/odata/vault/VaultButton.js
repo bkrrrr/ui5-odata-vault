@@ -1,7 +1,8 @@
 // What the vault's buttons have in common: they run one thing, are busy meanwhile, and say when it failed.
 sap.ui.define([
-	"sap/m/Button", "sap/m/ButtonRenderer", "sap/m/MessageBox", "sap/ui/core/Lib", "./Vault", "./library"
-], (Button, ButtonRenderer, MessageBox, Library, Vault) => {
+	"sap/m/Button", "sap/m/ButtonRenderer", "sap/m/MessageBox", "sap/ui/core/Lib",
+	"sap/ui/core/mvc/Controller", "./Vault", "./library"
+], (Button, ButtonRenderer, MessageBox, Library, Controller, Vault) => {
 	"use strict";
 
 	/**
@@ -54,6 +55,12 @@ sap.ui.define([
 			} finally {
 				this.setBusy(false);
 			}
+		},
+
+		/** Opens one of the library's dialogs: a fragment with its controller */
+		async openDialog(name, ...given) {
+			const controller = await Controller.create({ name: `ui5.odata.vault.${name}` });
+			return controller.open(this, ...given);
 		},
 
 		getBundleText(key, values) {

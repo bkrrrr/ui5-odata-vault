@@ -1,21 +1,26 @@
 // Keeps chosen OData V4 data on the device and answers the app's requests from it when the server
-// cannot be reached. The UI5 model notices nothing: it sends its requests, and gets OData back.
+// cannot be reached. Changes made meanwhile are kept too, and sent by sync(). The UI5 model notices nothing: it
+// sends its requests, and gets OData back.
 //
 //   const vault = await Vault.start({ services: ["/odata/v4/orders/"], store });   // before the model exists
 //   await vault.fetch("Orders", { filter: "status eq 'open'", expand: "items,customer" });
 
 import { parseMetadata } from "../record/metadata.js";
 import { batchAnswer, batchRequests } from "./batch.js";
+import { Changes, write } from "./changes.js";
 import { Data } from "./Data.js";
 import { answer, errorAnswer, read } from "./engine.js";
 import { ODataError, notStored, unsupported } from "./errors.js";
 import { wrapHttp } from "./http.js";
 import { parseExpand } from "./options.js";
+import { sendChanges } from "./sync.js";
 
 const READ_HEADERS = {
 	Accept: "application/json;odata.metadata=minimal;IEEE754Compatible=true", "OData-MaxVersion": "4.0", "OData-Version": "4.0"
 };
 const READING = new Set(["GET", "HEAD"]);
+/** How long a server may take to say that it is there, in milliseconds */
+const REACH_TIMEOUT = 5000;
 
 /**
  * @typedef {object} Definition  what a fetch loads; update() loads it again
@@ -28,14 +33,34 @@ const READING = new Set(["GET", "HEAD"]);
  * @typedef {object} Service
  * @property {string} root  absolute, ending in "/"
  * @property {string | null} metadata  its $metadata document
- * @property {Data | null} data
+ * @property {Data | null} data  the rows as the server sent them
+ * @property {Changes} changes  made on the device, not sent yet
+ * @property {Data | null} view  the rows with the changes: what the app gets
+ * @property {Map<string, any>} saved  what the store has
+ * @property {string | null} token  the security token (CSRF)
  * @property {Map<string, Definition>} definitions
  *
  * @typedef {object} VaultState
  * @property {boolean} online  whether the server answered last time (and the device has a network)
- * @property {boolean} busy  fetching or updating
+ * @property {boolean} busy  fetching, updating or sending
  * @property {string | null} lastFetch  how old the oldest data is, ISO
  * @property {{ service: string, name: string, set: string, filter: string, rows: number, fetchedAt: string }[]} sets
+ * @property {number} pending  changes that are not sent yet, all services together
+ * @property {number} conflicts  how many of them need a decision
+ * @property {ChangeInfo[]} changes
+ *
+ * @typedef {object} ChangeInfo
+ * @property {string} id  for resolve()
+ * @property {string} service
+ * @property {string} set
+ * @property {string} key
+ * @property {string} title  its first text, to recognize it by
+ * @property {"create" | "update" | "delete"} kind
+ * @property {string} state  pending, or: conflict (changed on the server too), rejected (the server said no),
+ *   unclear (the connection broke, it may have arrived)
+ * @property {string} message
+ * @property {boolean} deleted  a conflict with a row that is no longer on the server
+ * @property {{ name: string, label: string, mine: any, server: any }[]} fields  what was changed
  */
 
 /** Only $expand inside an $expand: a filter there would leave rows out, and nobody could tell later */
@@ -57,9 +82,12 @@ export class Vault {
 	#send;
 	#unwrap = () => {};
 	#ready;
+	/** @type {Promise<void>} */
 	#queue = Promise.resolve();
 	#listeners = new Set();
 	#reachable = true;
+	/** @type {Set<Service>} */
+	#stale = new Set();
 	#busy = 0;
 
 	/**
@@ -77,7 +105,10 @@ export class Vault {
 		const base = scope.document?.baseURI ?? scope.location?.href;
 		this.#services = services.map((url) => {
 			const { href } = new URL(url.endsWith("/") ? url : `${url}/`, base);
-			return { root: href, metadata: null, data: null, definitions: new Map() };
+			return {
+				root: href, metadata: null, data: null, view: null, changes: new Changes(), definitions: new Map(),
+				saved: new Map(), token: null
+			};
 		});
 		this.#store = store;
 		this.#mode = mode;
@@ -120,7 +151,11 @@ export class Vault {
 			for (const [, definition] of of("fetch", service.root)) service.definitions.set(definition.name, definition);
 			if (!service.metadata) continue;
 			service.data = this.#newData(service.metadata, service.definitions);
-			for (const [, { set, key, ...stored }] of of("row", service.root)) service.data.put(set, key, stored);
+			for (const [, { set, key, stored }] of of("row", service.root)) service.data.put(set, key, stored);
+			const changes = of("change", service.root).map(([, change]) => change);
+			service.changes = new Changes(changes.sort((a, b) => a.id - b.id));
+			service.saved = this.#entriesOf(service);
+			service.view = service.changes.over(service.data);
 		}
 	}
 
@@ -159,57 +194,127 @@ export class Vault {
 			this.#reached(!!result);
 			return result;
 		};
-		if (this.#mode === "local" && this.#hasNetwork) {
-			const local = this.#answer(service, request);
-			if (local.complete) return local.answer;
+		const localFirst = this.#localFirst(service, request);
+		if (this.#changes(request)) {
+			const queue = (final) => this.#exclusive(() => this.#answer(service, request, final), false);
+			const local = localFirst ? await queue(false) : null;
+			if (local?.complete) return local.answer;
+			// asked first: a change that gets lost on the way may have arrived, so it could not be queued then
+			if (!await this.#isThere(service)) return (await queue(true)).answer;
 			const result = await send();
-			// what was changed on the server is old here now
-			if (result && !READING.has(request.method) && local.changes) await this.update().catch(() => {});
-			return result ?? local.answer;
+			if (result) this.#reload(service);
+			return result;
 		}
-		if (this.#hasNetwork) {
-			const result = await send();
-			if (result) return result;
-		}
-		return this.#answer(service, request).answer;
+		const local = localFirst ? await this.#answer(service, request) : null;
+		if (local?.complete) return local.answer;
+		const result = this.#hasNetwork ? await send() : null;
+		return result ?? (await this.#answer(service, request)).answer;
+	}
+
+	/** Whether the stored data comes before the server: it knows something the server does not */
+	#localFirst({ changes, data }, { url, body }) {
+		if (this.#mode === "local" || changes.list.length) return true;
+		// the app still uses a key that was made on the device
+		if (!data?.aliases.size) return false;
+		const text = `${url} ${typeof body === "string" ? body : ""}`;
+		return [...data.aliases].some(([old, now]) => {
+			const next = JSON.parse(now);
+			return JSON.parse(old.slice(old.indexOf("|") + 1)).some((v, i) => v !== next[i]
+				&& (text.includes(String(v)) || text.includes(encodeURIComponent(v))));
+		});
+	}
+
+	/** What is stored is old after a change on the server: loads it again, once for changes that come together */
+	#reload(service) {
+		if (!service.definitions.size || this.#stale.has(service)) return;
+		this.#stale.add(service);
+		this.#exclusive(() => {
+			this.#stale.delete(service);
+			return this.#updateAll([service]);
+		}).catch(() => {}); // stays old: the next update or a conflict shows it
+	}
+
+	/** Whether a request changes data */
+	#changes({ method, url, headers, body }) {
+		if (READING.has(method)) return false;
+		if (!url.split("?")[0].endsWith("/$batch")) return true;
+		return batchRequests(headers["content-type"], body).flat().some((part) => !READING.has(part.method));
+	}
+
+	/** Whether the server can be reached right now */
+	async #isThere(service) {
+		if (!this.#hasNetwork) return false;
+		const signal = AbortSignal.timeout(REACH_TIMEOUT);
+		const options = { method: "HEAD", headers: await this.#headers(), credentials: "include", signal };
+		const there = await this.#send(service.root, options).then(() => true, () => false);
+		this.#reached(there);
+		return there;
 	}
 
 	/**
-	 * The answer from the stored data.
-	 * @returns {{ answer: import("./engine.js").Answer, complete: boolean, changes: boolean }}  complete: nothing in it
-	 *   needs the server; changes: it wants to change data
+	 * The answer from the stored data. Changes are kept if all of them could be made, or if they cannot go to the
+	 * server instead (`final`).
+	 * @returns {Promise<{ answer: import("./engine.js").Answer, complete: boolean }>}  complete: nothing in it
+	 *   needs the server
 	 */
-	#answer(service, { method, url, headers, body }) {
-		const path = url.slice(service.root.length);
-		const results = { complete: true, changes: false };
-		const one = (verb, relative) => {
-			try {
-				if (!READING.has(verb)) {
-					results.changes = true;
-					throw unsupported("changing data");
-				}
-				if (!service.data) throw notStored(service.root);
-				return read(service.data, relative);
-			} catch (error) {
-				results.complete = false;
-				return errorAnswer(error);
-			}
+	async #answer(service, { method, url, headers, body }, final = true) {
+		const path = url.slice(service.root.length), [resource] = path.split("?");
+		if (resource === "$metadata" && service.metadata) {
+			const xml = { "Content-Type": "application/xml", "OData-Version": "4.0" };
+			return { answer: { status: 200, headers: xml, body: service.metadata }, complete: true };
+		}
+		// a security token (HEAD on the service): none needed here, and the next online request gets a new one
+		if (method === "HEAD") return { answer: answer(200, null), complete: true };
+
+		let complete = true, { changes, view } = service;
+		const failed = (error) => {
+			if (!error.final) complete = false;
+			return errorAnswer(error);
 		};
 		const relative = (partUrl) => {
 			const { href } = new URL(partUrl, service.root);
 			return href.startsWith(service.root) ? href.slice(service.root.length) : partUrl;
 		};
-		if (path.split("?")[0] === "$metadata" && service.metadata) {
-			const xml = { "Content-Type": "application/xml", "OData-Version": "4.0" };
-			return { answer: { status: 200, headers: xml, body: service.metadata }, ...results };
+		const readOne = (partUrl) => {
+			try {
+				if (!view) throw notStored(service.root);
+				return read(view, relative(partUrl));
+			} catch (error) {
+				return failed(error);
+			}
+		};
+		/** All of them or none */
+		const writeAll = (parts) => {
+			try {
+				if (!view) throw notStored(service.root);
+				const draft = changes.copy(), group = draft.nextId;
+				const answers = parts.map((part) => ({ id: part.id,
+					answer: write(service.data, draft, { ...part, url: relative(part.url) }, group, final) }));
+				view = draft.over(service.data);
+				changes = draft;
+				return answers;
+			} catch (error) {
+				return failed(error);
+			}
+		};
+		let result;
+		if (resource === "$batch") {
+			result = batchAnswer(batchRequests(headers["content-type"], body).map((part) => {
+				if (Array.isArray(part)) return writeAll(part);
+				if (READING.has(part.method)) return readOne(part.url);
+				const written = writeAll([part]);
+				return Array.isArray(written) ? written[0].answer : written;
+			}));
+		} else if (READING.has(method)) result = readOne(url);
+		else {
+			const written = writeAll([{ method, url, headers, body }]);
+			result = Array.isArray(written) ? written[0].answer : written;
 		}
-		// a security token (HEAD on the service): none needed here, and the next online request gets a new one
-		if (method === "HEAD") return { answer: answer(200, null), ...results };
-		if (path.split("?")[0] !== "$batch") return { answer: one(method, path), ...results };
-		const answers = batchRequests(headers["content-type"], body).map((part) => (Array.isArray(part)
-			? part.map((p) => one(p.method, relative(p.url)))[0] // a change set fails as a whole
-			: one(part.method, relative(part.url))));
-		return { answer: batchAnswer(answers), ...results };
+		if (changes !== service.changes && (complete || final)) {
+			await this.#save(service, { changes });
+			this.#notify();
+		}
+		return { answer: result, complete };
 	}
 
 	// ---------- fetching ----------
@@ -235,34 +340,137 @@ export class Vault {
 
 	/** Loads everything again that was fetched. Rows that are gone on the server go here too. */
 	update() {
-		return this.#exclusive(async () => {
-			for (const service of this.#services.filter((s) => s.definitions.size)) {
-				const metadata = await this.#text(`${service.root}$metadata`);
-				const next = { ...service, metadata, data: this.#newData(metadata, new Map()) };
-				const fetchedAt = new Date().toISOString();
-				const loaded = await Promise.all([...service.definitions.values()].map(async (old) => {
-					const definition = { ...old, fetchedAt };
-					return /** @type {const} */ ([definition, await this.#load(next, definition)]);
-				}));
-				await this.#keep(service, metadata, loaded);
-			}
-		});
+		return this.#exclusive(() => this.#updateAll());
 	}
 
-	/** Removes all stored rows. The services' $metadata stays, so the app still starts offline. */
-	reset() {
+	async #updateAll(services = this.#services) {
+		for (const service of services.filter((s) => s.definitions.size)) {
+			const metadata = await this.#text(`${service.root}$metadata`);
+			const next = { ...service, metadata, data: this.#newData(metadata, new Map()) };
+			const fetchedAt = new Date().toISOString();
+			const loaded = await Promise.all([...service.definitions.values()].map(async (old) => {
+				const definition = { ...old, fetchedAt };
+				return /** @type {const} */ ([definition, await this.#load(next, definition)]);
+			}));
+			await this.#keep(service, metadata, loaded);
+		}
+	}
+
+	/**
+	 * Removes all stored rows. The services' $metadata stays, so the app still starts offline.
+	 * @param {{ force?: boolean }} [options]  force: also changes that are not sent yet
+	 */
+	reset({ force = false } = {}) {
 		return this.#exclusive(async () => {
+			const { pending } = this.state;
+			if (pending && !force) throw new ODataError(409, `${pending} changes are not sent yet`);
 			for (const service of this.#services.filter((s) => s.data)) {
-				service.definitions = new Map();
-				await this.#keep(service, service.metadata, []);
+				const definitions = new Map();
+				const data = this.#newData(service.metadata, definitions);
+				await this.#save(service, { data, definitions, changes: new Changes() });
 			}
 		});
 	}
 
-	/** One after the other, and the state says "busy" meanwhile */
-	#exclusive(work) {
+	// ---------- sending the changes ----------
+
+	/**
+	 * Sends the changes of all services in their order, then loads everything again. What the server does not take
+	 * stays in state.changes, with the reason: see resolve.
+	 * @returns {Promise<{ sent: number, open: number }>}  open: changes that are still there
+	 */
+	sync() {
+		return this.#exclusive(async () => {
+			let sent = 0;
+			const errors = [];
+			for (const service of this.#services.filter((s) => s.changes.list.length)) {
+				// copies: the app reads on while they are worked on
+				const work = { data: service.data.copy(), changes: service.changes.copy() };
+				const server = { send: (path, options) => this.#request(service, path, options) };
+				const save = async () => {
+					await this.#save(service, { data: work.data.copy(), changes: work.changes.copy() });
+					this.#notify();
+				};
+				try {
+					await this.#fetchToken(service); // before anything is marked as sent
+					sent += await sendChanges(work, server, save);
+				} catch (error) {
+					if (!(error instanceof ODataError)) throw error;
+					errors.push(error); // the other services go on
+				}
+			}
+			if (errors.length) throw errors[0];
+			await this.#updateAll();
+			return { sent, open: this.state.pending };
+		});
+	}
+
+	/**
+	 * Decides about a change the server did not take.
+	 * @param {string} id  of state.changes
+	 * @param {"mine" | "server"} choice  mine: send it again, over what the server has now; server: drop it
+	 */
+	resolve(id, choice) {
+		return this.#exclusive(async () => {
+			const at = id.lastIndexOf("|");
+			const service = this.#services.find((s) => s.root === id.slice(0, at));
+			const changes = service?.changes.copy();
+			const change = changes?.list.find((c) => c.id === Number(id.slice(at + 1)));
+			if (!change) throw new Error(`ui5-odata-vault: there is no change ${id}`);
+			const data = service.data.copy();
+			const { set, key, state, server } = change;
+			if (state === "conflict") {
+				const known = data.get(set, key);
+				if (server && known) data.put(set, key, { ...known, row: { ...known.row, ...server } });
+				if (!server) data.remove(set, key);
+			}
+			if (choice === "server") {
+				changes.remove([change, ...changes.inside(change)]);
+			} else if (state === "conflict") {
+				if (!server) throw new ODataError(409, "It was deleted on the server: only dropping the change is possible");
+				Object.assign(change, { state: "pending", etag: server["@odata.etag"], message: undefined });
+				delete change.server;
+			} else {
+				for (const c of changes.list.filter((c) => c.group === change.group)) {
+					Object.assign(c, { state: "pending", message: undefined });
+				}
+			}
+			await this.#save(service, { data, changes });
+		});
+	}
+
+	async #fetchToken(service) {
+		const response = await this.#raw(service.root, { method: "HEAD", headers: { "X-CSRF-Token": "Fetch" } });
+		service.token = response.headers.get("X-CSRF-Token");
+	}
+
+	/**
+	 * One request of the vault's own to a service, with the security token if it changes something.
+	 * @param {Service} service
+	 * @param {string} path
+	 * @param {{ method?: string, headers?: Record<string, string>, body?: string }} [options]
+	 */
+	async #request(service, path, { method = "GET", headers = {}, body } = {}, again = true) {
+		const token = method !== "GET" && service.token ? { "X-CSRF-Token": service.token } : {};
+		const response = await this.#raw(`${service.root}${path}`, { method, body, headers: { ...headers, ...token } });
+		if (again && response.status === 403 && /required/i.test(response.headers.get("X-CSRF-Token") ?? "")) {
+			await this.#fetchToken(service); // it was too old
+			return this.#request(service, path, { method, headers, body }, false);
+		}
+		return { status: response.status, headers: response.headers, text: await response.text() };
+	}
+
+	/**
+	 * One after the other.
+	 * @template T
+	 * @param {() => Promise<T>} work
+	 * @param {boolean} [busy]  whether the state says so meanwhile
+	 * @returns {Promise<T>}
+	 */
+	#exclusive(work, busy = true) {
 		const run = async () => {
 			await this.#ready;
+			if (!busy) return work();
 			this.#busy++;
 			this.#notify();
 			try {
@@ -273,7 +481,7 @@ export class Vault {
 			}
 		};
 		const result = this.#queue.then(run);
-		this.#queue = result.catch(() => {});
+		this.#queue = result.then(() => {}, () => {});
 		return result;
 	}
 
@@ -285,9 +493,7 @@ export class Vault {
 		for (const service of candidates) {
 			if (!service.metadata) {
 				const metadata = await this.#text(`${service.root}$metadata`);
-				const data = this.#newData(metadata, service.definitions);
-				await (await this.#store).write([[`metadata|${service.root}|`, metadata]], []);
-				Object.assign(service, { metadata, data });
+				await this.#save(service, { metadata, data: this.#newData(metadata, service.definitions) });
 			}
 			if (service.data.meta.sets[set]) found.push(service);
 		}
@@ -296,17 +502,26 @@ export class Vault {
 		return found[0];
 	}
 
-	async #text(url) {
-		const accept = url.endsWith("$metadata") ? { Accept: "application/xml" } : {};
-		const headers = { ...READ_HEADERS, ...accept, ...await this.#headers() };
+	/**
+	 * A request to the server, past the wrap.
+	 * @param {string} url
+	 * @param {{ method?: string, headers?: Record<string, string>, body?: string }} [options]
+	 */
+	async #raw(url, { headers = {}, ...options } = {}) {
 		let response;
 		try {
-			response = await this.#send(url, { headers, credentials: "include" });
+			const all = { ...READ_HEADERS, ...headers, ...await this.#headers() };
+			response = await this.#send(url, { ...options, headers: all, credentials: "include" });
 		} catch (error) {
 			this.#reached(false);
 			throw new ODataError(0, `The server cannot be reached (${error.message})`);
 		}
 		this.#reached(true);
+		return response;
+	}
+
+	async #text(url) {
+		const response = await this.#raw(url, url.endsWith("$metadata") ? { headers: { Accept: "application/xml" } } : {});
 		const text = await response.text();
 		if (response.ok) return text;
 		let message = response.statusText;
@@ -381,19 +596,33 @@ export class Vault {
 				}
 			}
 		}
-		const { root } = service;
-		const entriesOf = (d, defs) => {
-			const entries = new Map();
-			for (const [name, definition] of defs) entries.set(`fetch|${root}|${name}`, definition);
-			for (const [set, rows] of d?.sets ?? []) {
-				for (const [key, stored] of rows) entries.set(`row|${root}|${set}|${key}`, { set, key, ...stored });
-			}
-			return entries;
+		data.aliases = service.data?.aliases ?? data.aliases;
+		await this.#save(service, { metadata, data, definitions });
+	}
+
+	/** What the store holds of a service: key → value */
+	#entriesOf({ root, metadata, data, definitions, changes }) {
+		const entries = new Map([[`metadata|${root}|`, metadata]]);
+		for (const [name, definition] of definitions) entries.set(`fetch|${root}|${name}`, definition);
+		for (const [set, rows] of data?.sets ?? []) {
+			for (const [key, stored] of rows) entries.set(`row|${root}|${set}|${key}`, { set, key, stored });
+		}
+		for (const change of changes.list) entries.set(`change|${root}|${change.id}`, change);
+		return entries;
+	}
+
+	/** Takes new parts of a service: into the store first, all or nothing, then into memory. */
+	async #save(service, parts) {
+		const next = { ...service, ...parts };
+		const entries = this.#entriesOf(next);
+		// rows are never changed in place: the same object is the same row
+		const same = (key, value) => {
+			const old = service.saved.get(key);
+			return old !== undefined && (old === value || (value.stored && old.stored === value.stored));
 		};
-		const before = entriesOf(service.data, service.definitions), after = entriesOf(data, definitions);
-		await (await this.#store).write([[`metadata|${root}|`, metadata], ...after],
-			[...before.keys()].filter((key) => !after.has(key)));
-		Object.assign(service, { metadata, data, definitions });
+		await (await this.#store).write([...entries].filter(([key, value]) => !same(key, value)),
+			[...service.saved.keys()].filter((key) => !entries.has(key)));
+		Object.assign(service, parts, { saved: entries, view: next.data && next.changes.over(next.data) });
 	}
 
 	// ---------- the state ----------
@@ -404,10 +633,33 @@ export class Vault {
 			service: root, name: d.name, set: d.set, filter: d.filter, fetchedAt: d.fetchedAt,
 			rows: [...data.sets.get(d.set)?.values() ?? []].filter((s) => s.from.includes(d.name)).length
 		})));
+		const changes = this.#services.flatMap((service) => service.changes.list
+			.map((change) => this.#changeInfo(service, change)));
 		return {
 			online: this.#hasNetwork && this.#reachable, busy: this.#busy > 0,
-			lastFetch: sets.map((s) => s.fetchedAt).sort()[0] ?? null, sets
+			lastFetch: sets.map((s) => s.fetchedAt).sort()[0] ?? null, sets,
+			pending: changes.length, conflicts: changes.filter((c) => c.state !== "pending").length, changes
 		};
+	}
+
+	/**
+	 * @param {Service} service
+	 * @param {import("./changes.js").Change} change
+	 * @returns {ChangeInfo}
+	 */
+	#changeInfo({ root, data, view }, change) {
+		const { id, set, key, kind, state, message = "", body, before, server } = change;
+		const { labels, properties, keys, computed } = data.info(set);
+		const row = view.get(set, key)?.row ?? before?.row ?? {};
+		const text = Object.keys(properties).find((p) => properties[p] === "Edm.String" && row[p]
+			&& !keys.includes(p) && !computed.includes(p));
+		const shown = JSON.parse(key).join(", ");
+		const theirs = server === undefined ? before?.row : server;
+		const fields = Object.entries(body).map(([name, mine]) => ({
+			name, label: labels[name] ?? name, mine, server: theirs?.[name] ?? null
+		}));
+		return { id: `${root}|${id}`, service: root, set, key: shown, title: text ? row[text] : shown, kind, message,
+			fields, deleted: server === null, state: state === "sending" ? "pending" : state };
 	}
 
 	/** The fields of an entity set that a person can filter by: name, Edm type and label. */

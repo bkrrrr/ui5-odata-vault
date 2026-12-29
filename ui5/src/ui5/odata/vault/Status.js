@@ -1,4 +1,4 @@
-// Whether the server can be reached, and how old the offline data is.
+// Whether the server can be reached, how old the offline data is, and how many changes are not sent.
 sap.ui.define([
 	"sap/m/ObjectStatus", "sap/m/ObjectStatusRenderer", "sap/ui/core/Lib", "sap/ui/core/date/UI5Date",
 	"sap/ui/core/format/DateFormat", "sap/ui/core/library", "./Vault", "./library"
@@ -29,14 +29,22 @@ sap.ui.define([
 		},
 
 		_show() {
-			const { online, lastFetch } = Vault.getModel().getData();
+			const { online, lastFetch, pending, conflicts } = Vault.getModel().getData();
 			const bundle = Library.getResourceBundleFor("ui5.odata.vault");
 			const age = lastFetch
 				? bundle.getText("dataFrom", [DateFormat.getDateTimeInstance({ style: "short" }).format(UI5Date.getInstance(lastFetch))])
 				: bundle.getText("noData");
-			this.setText(`${bundle.getText(online ? "online" : "offline")} · ${age}`);
+			const parts = [bundle.getText(online ? "online" : "offline"), age];
+			if (pending) {
+				parts.push(bundle.getText("unsent", [pending]));
+			}
+			this.setText(parts.join(" · "));
 			this.setIcon(online ? "sap-icon://connected" : "sap-icon://disconnected");
-			this.setState(online ? ValueState.None : ValueState.Warning);
+			if (conflicts) {
+				this.setState(ValueState.Error);
+			} else {
+				this.setState(online ? ValueState.None : ValueState.Warning);
+			}
 		}
 	});
 });

@@ -1,5 +1,7 @@
 // Removes all offline data, after asking.
-sap.ui.define(["sap/m/ButtonRenderer", "sap/m/MessageBox", "./VaultButton"], (ButtonRenderer, MessageBox, VaultButton) => {
+sap.ui.define([
+	"sap/m/ButtonRenderer", "sap/m/MessageBox", "./Vault", "./VaultButton"
+], (ButtonRenderer, MessageBox, Vault, VaultButton) => {
 	"use strict";
 
 	/**
@@ -18,19 +20,22 @@ sap.ui.define(["sap/m/ButtonRenderer", "sap/m/MessageBox", "./VaultButton"], (Bu
 
 		start() {
 			const remove = this.getBundleText("resetAction");
-			MessageBox.confirm(this.getBundleText("resetQuestion"), {
+			const pending = Vault.getModel().getProperty("/pending");
+			const question = pending ? this.getBundleText("resetUnsent", [pending]) : this.getBundleText("resetQuestion");
+			MessageBox[pending ? "warning" : "confirm"](question, {
 				actions: [remove, MessageBox.Action.CANCEL],
 				emphasizedAction: remove,
 				onClose: (action) => {
 					if (action === remove) {
-						this.run();
+						this.run(pending > 0);
 					}
 				}
 			});
 		},
 
-		work(vault) {
-			return vault.reset();
+		/** Changes that came after the question are not lost: then it fails */
+		work(vault, force) {
+			return vault.reset({ force });
 		}
 	});
 });

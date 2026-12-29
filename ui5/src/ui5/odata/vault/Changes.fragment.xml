@@ -1,0 +1,42 @@
+<core:FragmentDefinition xmlns="sap.m" xmlns:core="sap.ui.core" xmlns:v="ui5.odata.vault"
+	core:require="{ formatMessage: 'sap/base/strings/formatMessage' }">
+	<Dialog title="{i18n>changesTitle}" contentWidth="36rem" stretch="{device>/system/phone}" busyIndicatorDelay="0"
+		afterClose=".onAfterClose">
+		<List items="{vault>/changes}" showSeparators="Inner" noDataText="{i18n>noChanges}">
+			<CustomListItem>
+				<VBox class="sapUiSmallMargin">
+					<Title level="H3" wrapping="true"
+						text="{ parts: ['vault>kind', 'vault>set', 'vault>title'], formatter: '.formatTitle' }"/>
+					<ObjectStatus text="{ path: 'vault>state', formatter: '.formatState' }"
+						state="{ path: 'vault>state', formatter: '.formatValueState' }"/>
+					<Text text="{ parts: ['vault>state', 'vault>deleted', 'vault>message'], formatter: '.formatReason' }"
+						visible="{= ${vault>state} !== 'pending' }"/>
+					<VBox class="sapUiTinyMarginTop" visible="{= ${vault>state} !== 'conflict' }"
+						items="{ path: 'vault>fields', templateShareable: false }">
+						<ObjectAttribute title="{vault>label}" text="{ path: 'vault>mine', formatter: '.formatValue' }"/>
+					</VBox>
+					<VBox class="sapUiTinyMarginTop" visible="{= ${vault>state} === 'conflict' }"
+						items="{ path: 'vault>fields', templateShareable: false }">
+						<ObjectAttribute title="{vault>label}" text="{ parts: ['i18n>mineAndServer',
+							{ path: 'vault>mine', formatter: '.formatValue' }, { path: 'vault>server', formatter: '.formatValue' }
+						], formatter: 'formatMessage' }"/>
+					</VBox>
+					<HBox class="sapUiTinyMarginTop" justifyContent="End" wrap="Wrap" columnGap="0.5rem" rowGap="0.5rem">
+						<Button text="{i18n>keepMine}" press=".onMine"
+							visible="{= ${vault>state} === 'conflict' &amp;&amp; !${vault>deleted} }"/>
+						<Button text="{i18n>sendAgain}" press=".onMine"
+							visible="{= ${vault>state} === 'rejected' || ${vault>state} === 'unclear' }"/>
+						<Button text="{= ${vault>state} === 'conflict' ? ${i18n>takeServer} : ${i18n>discard} }"
+							press=".onServer"/>
+					</HBox>
+				</VBox>
+			</CustomListItem>
+		</List>
+		<beginButton>
+			<v:SyncButton type="Emphasized" showConflicts="false" done=".onDone"/>
+		</beginButton>
+		<endButton>
+			<Button text="{i18n>close}" press=".onClose"/>
+		</endButton>
+	</Dialog>
+</core:FragmentDefinition>

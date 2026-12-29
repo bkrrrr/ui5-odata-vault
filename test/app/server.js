@@ -8,7 +8,7 @@ import data from "./data.js";
 
 const folder = (path) => fileURLToPath(new URL(path, import.meta.url));
 cds.root = folder(".");
-const { DELETE, INSERT } = cds.ql;
+const { DELETE, INSERT, SELECT } = cds.ql;
 
 const fill = async () => {
 	for (const [entity, rows] of Object.entries(data)) {
@@ -26,6 +26,14 @@ cds.on("bootstrap", (app) => {
 	app.use("/src", express.static(folder("../../src")));
 	app.use("/app", express.static(folder("app/webapp")));
 });
-cds.on("served", fill);
+cds.on("served", async () => {
+	await fill();
+	// the server gives a customer its number
+	const service = await cds.connect.to("OrderService");
+	service.prepend(() => service.before("CREATE", "Customers", async ({ data: customer }) => {
+		const { last } = await SELECT.one.from("shop.Customers").columns("max(ID) as last");
+		customer.ID ??= last + 1;
+	}));
+});
 
 await cds.server({ port: process.env.PORT ?? 8766, in_memory: true });

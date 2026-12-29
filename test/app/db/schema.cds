@@ -32,6 +32,13 @@ entity Customers {
       orders : Association to many Orders on orders.customer = $self;
 }
 
+// of a second service
+entity Stock {
+  key product   : String @title: 'Product';
+      warehouse : String @title: 'Warehouse';
+      amount    : Integer @title: 'Amount';
+}
+
 entity Notes {
   key ID   : Integer;
       text : String;
