@@ -81,7 +81,8 @@ export class Data {
 		const info = this.info(set);
 		if (!this.fetched.has(set)) throw notStored(`the list ${set}`);
 		const rows = [...this.sets.get(set)?.values() ?? []].map((s) => s.row);
-		return drafts || !isDraftSet(info) || this.listsDrafts.has(set) ? rows : rows.filter((row) => row.IsActiveEntity);
+		if (drafts || !isDraftSet(info) || this.listsDrafts.has(set)) return rows;
+		return rows.filter((row) => row.IsActiveEntity);
 	}
 
 	/**

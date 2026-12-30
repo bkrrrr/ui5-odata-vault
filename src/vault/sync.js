@@ -58,7 +58,8 @@ const topOf = (changes, group) => group.filter((c) => !(c.kind === "create" && c
 /** The new rows a group refers to that are not sent with it: they have to go first */
 function waitsFor(data, changes, group) {
 	return group.flatMap((change) => {
-		const { navigation, joins } = data.info(change.set), row = { ...change.before?.row, ...change.row, ...change.body };
+		const { navigation, joins } = data.info(change.set);
+		const row = { ...change.before?.row, ...change.row, ...change.body };
 		return Object.entries(joins).filter(([nav]) => !navigation[nav].many).flatMap(([nav, join]) => {
 			const values = join.map(([own]) => row[own]);
 			const target = navigation[nav].set;
