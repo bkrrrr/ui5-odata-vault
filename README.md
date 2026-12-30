@@ -42,6 +42,8 @@ and say what to keep, per data source and entity set:
 shows together with the rows: what was never loaded cannot be shown offline. The app then gets an error that names it, not
 an empty list.
 
+To keep two selections of one set, give them names: `"Drafts": { "set": "Orders", "filter": "IsActiveEntity eq false" }`.
+
 Images and other files (V4, `Edm.Stream`) are loaded if you name them: `"media": ["image"]`, or `["items/photo"]` for
 expanded rows. An `Image` bound to `{image}` then shows them offline too.
 
@@ -161,8 +163,9 @@ const { sent, open } = await vault.sync();
 - `$filter` (comparisons, `and`, `or`, `not`, `in`, `any`, `all`, text and date functions, fields of other sets),
   `$orderby`, `$top`, `$skip`, `$count`, `$select`, `$expand`, `$search` (words and phrases), `$batch`
 - `POST`, `PATCH` (V2: `MERGE`), `DELETE`, new records with their items (deep create)
-- **Drafts** (CAP, RAP) can be read and changed: a draft and its saved record are kept apart, with their own items. Fetch them
-  by name: `{ name: "drafts", filter: "IsActiveEntity eq false", expand: "items" }`
+- **Drafts** (CAP, RAP) can be read and changed: a draft and its saved record are kept apart, with their own items. Servers
+  often leave drafts out of a plain list, so keep them as a selection of their own:
+  `"Drafts": { "set": "Orders", "filter": "IsActiveEntity eq false", "expand": "items" }`
 - **Editing with drafts** (V4, CAP): the service's own actions for Edit, Save and Discard work, and so do new records. See
   [Drafts on the device](#drafts-on-the-device)
 - **What belongs to a changed record:** if the service does not say which fields connect two sets, only the server knows,

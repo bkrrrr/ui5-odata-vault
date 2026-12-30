@@ -28,7 +28,8 @@ export default defineConfig({
 				baseURL: baseURL(FEATURES_PORT), ui5AnimationMode: "none", locale: "en-US",
 				ui5Sites: {
 					"Orders": "/app/index.html", "Offline Data": "/app/index.html#/offline",
-					"Nothing": "/app/index.html#/nothing/here", "Offline Data (V2)": "/app/v2.html#/offline"
+					"Nothing": "/app/index.html#/nothing/here", "Offline Data (V2)": "/app/v2.html#/offline",
+					"Draft Orders": "/app/draft.html", "Offline Data (Drafts)": "/app/draft.html#/offline"
 				}
 			}
 		}

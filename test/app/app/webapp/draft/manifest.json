@@ -1,0 +1,155 @@
+{
+	"_version": "2.0.0",
+	"sap.app": {
+		"id": "shop.draft",
+		"type": "application",
+		"title": "{{appTitle}}",
+		"i18n": {
+			"bundleUrl": "i18n/i18n.properties",
+			"supportedLocales": [
+				""
+			],
+			"fallbackLocale": ""
+		},
+		"applicationVersion": {
+			"version": "1.0.0"
+		},
+		"dataSources": {
+			"mainService": {
+				"uri": "/odata/v4/drafts/",
+				"type": "OData",
+				"settings": {
+					"odataVersion": "4.0"
+				}
+			}
+		}
+	},
+	"sap.ui": {
+		"technology": "UI5",
+		"deviceTypes": {
+			"desktop": true,
+			"tablet": true,
+			"phone": true
+		}
+	},
+	"sap.ui5": {
+		"dependencies": {
+			"minUI5Version": "1.136.0",
+			"libs": {
+				"sap.m": {},
+				"ui5.odata.vault": {},
+				"sap.tnt": {},
+				"sap.f": {},
+				"sap.ui.layout": {}
+			}
+		},
+		"contentDensities": {
+			"compact": true,
+			"cozy": true
+		},
+		"models": {
+			"i18n": {
+				"type": "sap.ui.model.resource.ResourceModel",
+				"settings": {
+					"bundleName": "shop.draft.i18n.i18n",
+					"supportedLocales": [
+						""
+					],
+					"fallbackLocale": ""
+				}
+			},
+			"": {
+				"dataSource": "mainService",
+				"settings": {
+					"autoExpandSelect": true,
+					"operationMode": "Server"
+				}
+			}
+		},
+		"rootView": {
+			"viewName": "shop.draft.view.App",
+			"type": "XML",
+			"id": "app"
+		},
+		"routing": {
+			"config": {
+				"routerClass": "sap.m.routing.Router",
+				"type": "View",
+				"viewType": "XML",
+				"path": "shop.draft.view",
+				"controlId": "pages",
+				"controlAggregation": "pages",
+				"bypassed": {
+					"target": "notFound"
+				}
+			},
+			"routes": [
+				{
+					"name": "orders",
+					"pattern": "",
+					"target": "orders"
+				},
+				{
+					"name": "order",
+					"pattern": "orders/{key}",
+					"target": "order"
+				},
+				{
+					"name": "offlineData",
+					"pattern": "offline",
+					"target": "offlineData"
+				},
+				{
+					"name": "offlineChange",
+					"pattern": "offline/{id}",
+					"target": "offlineChange"
+				}
+			],
+			"targets": {
+				"orders": {
+					"id": "orders",
+					"name": "Orders",
+					"level": 1
+				},
+				"order": {
+					"id": "order",
+					"name": "Order",
+					"level": 2
+				},
+				"offlineData": {
+					"id": "offlineData",
+					"path": "ui5.odata.vault",
+					"name": "OfflineData",
+					"level": 1
+				},
+				"offlineChange": {
+					"id": "offlineChange",
+					"path": "ui5.odata.vault",
+					"name": "Change",
+					"level": 2
+				},
+				"notFound": {
+					"id": "notFound",
+					"name": "NotFound",
+					"level": 1
+				}
+			}
+		},
+		"config": {
+			"ui5.odata.vault": {
+				"keep": {
+					"mainService": {
+						"Orders": {
+							"expand": "customer,items"
+						},
+						"Drafts": {
+							"set": "Orders",
+							"filter": "IsActiveEntity eq false",
+							"expand": "customer,items"
+						}
+					}
+				}
+			}
+		}
+	}
+}

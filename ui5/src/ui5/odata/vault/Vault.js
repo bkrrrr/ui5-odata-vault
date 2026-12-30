@@ -34,7 +34,9 @@ sap.ui.define([
 			if (!addresses[name]) {
 				throw new Error(`ui5-odata-vault: ${component} keeps data of "${name}": no OData data source`);
 			}
-			return Object.entries(sets).map(([set, options]) => ({ ...options, set, service: addresses[name] }));
+			// its key is the entity set, or a name of its own next to "set"
+			const service = addresses[name];
+			return Object.entries(sets).map(([key, options]) => ({ set: key, ...options, name: key, service }));
 		});
 		return { services: Object.values(addresses), keep };
 	}
