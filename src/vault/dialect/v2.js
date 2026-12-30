@@ -42,22 +42,6 @@ function toWire(value, type) {
 	return type === "Edm.Time" ? duration(value) : value;
 }
 
-/** A stored value as V2 writes it in a URL */
-export function literal(value, type) {
-	switch (type) {
-		case "Edm.String": return `'${String(value).replace(/'/g, "''")}'`;
-		case "Edm.Guid": return `guid'${value}'`;
-		case "Edm.DateTime": return `datetime'${new Date(value).toISOString().replace(/\.000Z$|Z$/, "")}'`;
-		case "Edm.DateTimeOffset": return `datetimeoffset'${new Date(value).toISOString().replace(/\.000Z$/, "Z")}'`;
-		case "Edm.Time": return `time'${duration(value)}'`;
-		case "Edm.Int64": return `${value}L`;
-		case "Edm.Decimal": return `${value}M`;
-		case "Edm.Double": return `${value}d`;
-		case "Edm.Single": return `${value}f`;
-		default: return String(value);
-	}
-}
-
 /** The value of a key in a URL (segment() has taken the quotes and guid, datetime, ... away) */
 function keyValue(raw, type) {
 	if (type === "Edm.DateTime" || type === "Edm.DateTimeOffset") return instant(raw);
@@ -107,9 +91,11 @@ function nested(info, set, expands, selects) {
 /**
  * @param {import("../metadata.js").ServiceInfo} outer
  * @param {string} root  the service's address
+ * @param {import("./v4.js").Dialect["literal"]} formatValue  UI5's
  * @returns {import("./v4.js").Dialect}
  */
-export function v2(outer, root) {
+export function v2(outer, root, formatValue) {
+	const literal = (value, type) => formatValue(type === "Edm.Time" ? duration(value) : value, type);
 	const info = (set) => {
 		if (!outer.sets[set]) throw new ODataError(404, `There is no entity set "${set}"`);
 		return outer.sets[set];
@@ -206,8 +192,6 @@ export function v2(outer, root) {
 	return {
 		meta,
 		headers: { Accept: "application/json", MaxDataServiceVersion: "2.0", DataServiceVersion: "2.0" },
-		contentType: "application/json",
-		updateMethod: "MERGE",
 		count: "$inlinecount=allpages",
 		typeOf: (set, field) => info(set).properties[field],
 		literal,

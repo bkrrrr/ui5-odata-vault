@@ -36,7 +36,7 @@ function server(orders) {
 	};
 	return state;
 }
-const start = (s, options) => Vault.start({ services: ["/srv"], scope: s.scope, models: modelsFor(s.scope), store: memoryStore(), automatic: false, ...options });
+const start = async (s, options) => Vault.start({ services: ["/srv"], scope: s.scope, models: await modelsFor(s.scope), store: memoryStore(), automatic: false, ...options });
 const order = (ID, Status = "open", more = {}) => ({ ID, Status, ...more });
 
 test("all pages are fetched; update takes new, changed and removed rows; reset removes all", async () => {

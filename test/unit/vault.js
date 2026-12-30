@@ -22,9 +22,9 @@ export async function openVault({ baseURL, prepare = () => {}, ...options }) {
 			return scope.network(input, init);
 		}
 	};
-	scope.XMLHttpRequest = xhrFor(scope);
 	prepare(scope);
-	const vault = await Vault.start({ services: [ROOT], store: memoryStore(), scope, models: modelsFor(scope),
+	scope.XMLHttpRequest ??= xhrFor(scope);
+	const vault = await Vault.start({ services: [ROOT], store: memoryStore(), scope, models: await modelsFor(scope),
 		automatic: false, ...options });
 	/** The app's own request, as the model sends it */
 	const send = async (method, path, body, headers) => {

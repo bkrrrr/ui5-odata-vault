@@ -11,7 +11,7 @@ async function metadataOf(name, version) {
 	const headers = { "OData-Version": "4.0", "Content-Type": "application/xml" };
 	const scope = { document: { baseURI: "https://x.test/" }, fetch: async () => new Response(document, { headers }) };
 	scope.XMLHttpRequest = xhrFor(scope);
-	return modelsFor(scope).requestMetadata({ serviceUrl: `https://x.test/${name}/`, version, headers: { [OWN_HEADER]: name } });
+	return (await modelsFor(scope)).requestMetadata({ serviceUrl: `https://x.test/${name}/`, version, headers: { [OWN_HEADER]: name } });
 }
 
 test("V4: a RAP service with drafts", async () => {
