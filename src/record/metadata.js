@@ -10,14 +10,6 @@ import { all, childrenOf, parseXml } from "./xml.js";
  * @property {string[]} keys
  * @property {Record<string, string>} properties  name → Edm type
  * @property {Record<string, { set: string | null, many: boolean }>} navigation  name → the set it leads to
- * @property {Record<string, [string, string][]>} joins  navigation → [own field, field of the other set]
- *   pairs, from the referential constraints (its own, or those of the way back)
- * @property {Record<string, string>} labels  field → its label (Common.Label written at the field, sap:label)
- * @property {string[]} computed  fields only the server sets (Core.Computed, sap:creatable)
- * @property {string[]} cascade  navigations whose rows are deleted with the row (a composition's items)
- * @property {Record<string, string> | null} draft  the actions for its drafts, their names without the namespace:
- *   edit, activate, prepare, discard (Common.DraftRoot); null: it has none
- * @property {Record<string, string>} mediaTypes  an image's or file's field → the field with its content type
  * @property {string[]} personal  fields that hold personal data (annotations, sap:semantics)
  *
  * @typedef {object} ServiceMetadata
@@ -32,40 +24,6 @@ import { all, childrenOf, parseXml } from "./xml.js";
 const PERSONAL_TERMS = /(?:^|\.)(?:PersonalData(?:\.v1)?\.(?:IsPotentiallyPersonal|IsPotentiallySensitive))$/;
 const PERSONAL_SEMANTICS = new Set(["email", "tel", "givenname", "familyname", "middlename", "name", "nickname",
 	"honorific", "suffix", "street", "city", "zip", "country", "bday", "pobox", "org", "title"]);
-
-const DRAFT_KEY = "IsActiveEntity";
-/** Whether a set holds drafts next to the saved rows @param {EntitySetInfo} info */
-export const isDraftSet = (info) => info.keys.includes(DRAFT_KEY);
-
-/** Whether a navigation stays in the same document: from an order to its items, or back */
-export function isInside(sets, name, nav) {
-	const { navigation, cascade } = sets[name], target = sets[navigation[nav].set];
-	return cascade.includes(nav) || !!target?.cascade.some((n) => target.navigation[n].set === name);
-}
-
-/** Whether an element itself carries Core.Computed */
-const isComputed = (element) => childrenOf(element, "Annotation")
-	.some((a) => /\.Computed$/.test(a.attrs.Term ?? "") && a.attrs.Bool !== "false");
-
-/** The field that holds the content type of a file (Core.MediaType) */
-const mediaTypeIn = (element) => childrenOf(element, "Annotation")
-	.find((a) => /\.MediaType$/.test(a.attrs.Term ?? ""))?.attrs.Path;
-
-const DRAFT_ACTIONS = { EditAction: "edit", ActivationAction: "activate", PreparationAction: "prepare",
-	DiscardAction: "discard" };
-/** The actions in a Common.DraftRoot, without their namespace and binding: "SAP__self.Edit(ns.Type)" → "Edit" */
-function draftActions(element) {
-	const root = childrenOf(element, "Annotation").find((a) => /\.DraftRoot$/.test(a.attrs.Term ?? ""));
-	const [record] = root ? childrenOf(root, "Record") : [];
-	if (!record) return null;
-	return Object.fromEntries(childrenOf(record, "PropertyValue")
-		.filter((p) => DRAFT_ACTIONS[p.attrs.Property] && p.attrs.String)
-		.map((p) => [DRAFT_ACTIONS[p.attrs.Property], p.attrs.String.split("(")[0].split(".").at(-1)]));
-}
-
-/** The text of a Common.Label written directly in an element */
-const labelIn = (element) => childrenOf(element, "Annotation")
-	.find((a) => /\.Label$/.test(a.attrs.Term ?? ""))?.attrs.String;
 
 /**
  * @param {string} xml  the $metadata document
@@ -88,8 +46,6 @@ export function parseMetadata(xml) {
 	// qualified name → { keys, properties, personal, nav: [{ name, type?, many, relationship?, toRole? }], base }
 	const types = new Map();
 	const associations = new Map(); // V2: qualified association → { role: { type, many } }
-	/** V2: qualified association → the fields that connect its two sides */
-	const constraints = new Map();
 	for (const schema of schemas) {
 		const ns = schema.attrs.Namespace;
 		for (const t of [...childrenOf(schema, "EntityType"), ...childrenOf(schema, "ComplexType")]) {
@@ -101,40 +57,19 @@ export function parseMetadata(xml) {
 					|| childrenOf(p, "Annotation").some((a) => PERSONAL_TERMS.test(qualify(a.attrs.Term ?? "")))).map((p) => p.attrs.Name),
 				nav: childrenOf(t, "NavigationProperty").map((n) => ({
 					name: n.attrs.Name, type: n.attrs.Type && qualify(strip(n.attrs.Type)), many: /^Collection\(/.test(n.attrs.Type ?? ""),
-					partner: n.attrs.Partner,
-					cascade: childrenOf(n, "OnDelete")[0]?.attrs.Action === "Cascade",
-					constraints: childrenOf(n, "ReferentialConstraint").map((c) => [c.attrs.Property, c.attrs.ReferencedProperty]),
-					relationship: n.attrs.Relationship && qualify(n.attrs.Relationship), toRole: n.attrs.ToRole,
-					fromRole: n.attrs.FromRole
+					relationship: n.attrs.Relationship && qualify(n.attrs.Relationship), toRole: n.attrs.ToRole
 				})),
-				computed: childrenOf(t, "Property").filter((p) => isComputed(p) || p.attrs.creatable === "false").map((p) => p.attrs.Name),
-				labels: Object.fromEntries(childrenOf(t, "Property")
-					.map((p) => [p.attrs.Name, p.attrs.label ?? labelIn(p)]).filter(([, l]) => l)),
-				mediaTypes: Object.fromEntries(childrenOf(t, "Property").map((p) => [p.attrs.Name, mediaTypeIn(p)]).filter(([, f]) => f)),
 				base: t.attrs.BaseType && qualify(t.attrs.BaseType)
 			});
 		}
 		for (const a of childrenOf(schema, "Association")) {
 			associations.set(`${ns}.${a.attrs.Name}`, Object.fromEntries(childrenOf(a, "End").map((e) =>
-				[e.attrs.Role, { type: qualify(e.attrs.Type), many: e.attrs.Multiplicity === "*",
-					cascade: childrenOf(e, "OnDelete")[0]?.attrs.Action === "Cascade" }])));
-			const [constraint] = childrenOf(a, "ReferentialConstraint");
-			const side = (kind) => {
-				const [found] = constraint ? childrenOf(constraint, kind) : [];
-				return found && { role: found.attrs.Role, fields: childrenOf(found, "PropertyRef").map((r) => r.attrs.Name) };
-			};
-			const principal = side("Principal"), dependent = side("Dependent");
-			if (principal && dependent) constraints.set(`${ns}.${a.attrs.Name}`, { principal, dependent });
+				[e.attrs.Role, { type: qualify(e.attrs.Type), many: e.attrs.Multiplicity === "*" }])));
 		}
 	}
 	// personal data from Annotations blocks: Target="ns.Type/Property"
 	for (const block of all(root, "Annotations")) {
 		const [target, prop] = (block.attrs.Target ?? "").split("/");
-		if (prop && isComputed(block)) types.get(qualify(target))?.computed.push(prop);
-		const mediaType = mediaTypeIn(block);
-		if (prop && mediaType && types.has(qualify(target))) types.get(qualify(target)).mediaTypes[prop] = mediaType;
-		const label = labelIn(block);
-		if (prop && label && types.has(qualify(target))) types.get(qualify(target)).labels[prop] = label;
 		if (!prop || !childrenOf(block, "Annotation").some((a) => PERSONAL_TERMS.test(qualify(a.attrs.Term ?? "")))) continue;
 		types.get(qualify(target))?.personal.push(prop);
 	}
@@ -145,9 +80,6 @@ export function parseMetadata(xml) {
 		return {
 			keys: t.keys ?? base?.keys ?? [],
 			properties: { ...base?.properties, ...t.properties },
-			labels: { ...base?.labels, ...t.labels },
-			mediaTypes: { ...base?.mediaTypes, ...t.mediaTypes },
-			computed: [...base?.computed ?? [], ...t.computed],
 			personal: [...new Set([...(base?.personal ?? []), ...t.personal])],
 			nav: [...(base?.nav ?? []), ...t.nav]
 		};
@@ -162,10 +94,7 @@ export function parseMetadata(xml) {
 			const type = qualify(s.attrs.EntityType ?? s.attrs.Type);
 			bindings.set(s.attrs.Name, Object.fromEntries(childrenOf(s, "NavigationPropertyBinding").map((b) =>
 				[b.attrs.Path, b.attrs.Target.split("/").at(-1)])));
-			sets[s.attrs.Name] = {
-				type, keys: [], properties: {}, navigation: {}, joins: {}, labels: {}, mediaTypes: {}, personal: [],
-				computed: [], cascade: [], draft: draftActions(s)
-			};
+			sets[s.attrs.Name] = { type, keys: [], properties: {}, navigation: {}, personal: [] };
 			setOfType[type] ??= s.attrs.Name;
 		}
 		for (const a of childrenOf(container, "AssociationSet")) {
@@ -178,45 +107,16 @@ export function parseMetadata(xml) {
 		set.keys = t.keys;
 		set.properties = t.properties;
 		set.personal = t.personal;
-		set.labels = t.labels;
-		set.mediaTypes = t.mediaTypes;
-		set.computed = t.computed;
-		set.cascade = t.nav.filter((n) => n.cascade).map((n) => n.name);
 		for (const nav of t.nav) {
 			if (version === "4.0") {
 				const target = bindings.get(name)?.[nav.name] ?? setOfType[nav.type] ?? null;
 				set.navigation[nav.name] = { set: target, many: nav.many };
-				const back = nav.partner && resolved(nav.type)?.nav.find((n) => n.name === nav.partner);
-				const join = nav.constraints.length ? nav.constraints
-					: back?.constraints.map(([own, other]) => [other, own]);
-				if (join?.length) set.joins[nav.name] = join;
 			} else {
 				const end = associations.get(nav.relationship)?.[nav.toRole];
 				const target = assocSets.get(nav.relationship)?.[nav.toRole] ?? (end && setOfType[end.type]) ?? null;
 				set.navigation[nav.name] = { set: target, many: !!end?.many };
-				if (associations.get(nav.relationship)?.[nav.fromRole]?.cascade) set.cascade.push(nav.name);
-				const known = constraints.get(nav.relationship);
-				if (known) {
-					const [own, other] = known.principal.role === nav.toRole
-						? [known.dependent, known.principal] : [known.principal, known.dependent];
-					set.joins[nav.name] = own.fields.map((field, i) => [field, other.fields[i]]);
-				}
 			}
 		}
-	}
-	// drafts: an order and its draft differ only in IsActiveEntity, which no constraint mentions
-	for (const [name, set] of Object.entries(sets)) {
-		for (const [nav, join] of Object.entries(set.joins)) {
-			const target = sets[set.navigation[nav].set];
-			if (!target || !isDraftSet(set) || !isDraftSet(target) || join.some(([own]) => own === DRAFT_KEY)) continue;
-			// a draft's own rows are drafts; for a row outside of its document, only the server knows
-			if (isInside(sets, name, nav)) set.joins[nav] = [...join, [DRAFT_KEY, DRAFT_KEY]];
-			else delete set.joins[nav];
-		}
-	}
-	for (const block of all(root, "Annotations")) {
-		const set = sets[(block.attrs.Target ?? "").split("/")[1]];
-		if (set) set.draft ??= draftActions(block);
 	}
 	const actions = {};
 	for (const schema of schemas) {

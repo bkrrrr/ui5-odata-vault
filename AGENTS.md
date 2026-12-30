@@ -4,6 +4,9 @@ Offline data for UI5 apps, and a recorder for the OData data an app reads.
 
 - `src/record/` (recorder) and `src/vault/` (offline data): ES modules for Node and browsers, no dependencies.
 - `ui5/src/`: the UI5 library `ui5.odata.vault`. Its `core.js` is `src/vault` in one file, made by `npm run build`.
+- What UI5 can do is done by UI5: `ui5/src/ui5/odata/vault/models.js` wraps its OData models for the vault. Their requests carry
+  a header (`OWN_HEADER`) that keeps them apart from the app's. In Node the tests run the real models in jsdom (`test/unit/ui5.js`).
+- The recorder also runs without UI5, so it has a small `$metadata` parser of its own (`src/record/metadata.js`).
 - `test/app/`: a CAP service with a UI5 app, `shop.orders`. Its pages for orders and stock must not know about the vault:
   only the manifest, `init.js`, the component, the side navigation and the routes to "Offline Data" do. `v2/` is an app with an
   OData V2 model, `draft/` one that edits with drafts.

@@ -21,8 +21,7 @@
 					<Text text="{stock>product}"/>
 					<Text text="{stock>amount}"/>
 					<u:FileUploader buttonOnly="true" iconOnly="true" icon="sap-icon://camera" tooltip="{i18n>changeImage}" mimeType="image/svg+xml"
-						uploadUrl="{= '/odata/v4/stock/Stock(\'' + encodeURIComponent(${stock>product}) + '\')/image' }" httpRequestMethod="Put"
-						sendXHR="true" useMultipart="false" uploadOnChange="true" uploadComplete=".onUploaded"/>
+						httpRequestMethod="Put" sendXHR="true" useMultipart="false" change=".onImageChosen" uploadComplete=".onUploaded"/>
 				</ColumnListItem>
 			</items>
 		</Table>

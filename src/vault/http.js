@@ -13,6 +13,9 @@
  * @returns {Promise<HttpAnswer | null>}  null: as if the server could not be reached
  */
 
+/** Marks the requests of the vault's own models: its value is the vault's id, and the server never sees it */
+export const OWN_HEADER = "x-ui5-odata-vault";
+
 const EVENTS = ["readystatechange", "loadstart", "progress", "load", "error", "abort", "timeout", "loadend"];
 
 /**
@@ -59,7 +62,7 @@ export function wrapHttp(scope, { handles, handle }) {
 		}
 		setRequestHeader(name, value) {
 			if (this.#request) this.#request.headers[name.toLowerCase()] = value;
-			this.#native.setRequestHeader(name, value);
+			if (name.toLowerCase() !== OWN_HEADER) this.#native.setRequestHeader(name, value);
 		}
 		send(body = null) {
 			if (!this.#request) {

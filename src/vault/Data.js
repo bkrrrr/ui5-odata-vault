@@ -1,7 +1,7 @@
 // The stored rows of one service, in memory: entity set → key → row, and how the sets belong together.
 // A row that was read through an $expand is stored in its own set, once.
 
-import { isDraftSet, isInside } from "../record/metadata.js";
+import { isDraftSet, isInside } from "./metadata.js";
 import { ODataError, notStored, unsupported } from "./errors.js";
 
 /**

@@ -3,9 +3,9 @@
 //   Vault.start({ component: "my.app" })   in the init module, before the component exists
 //   Vault.connect(component);              in its init: {vault>/online}, {vault>/pending}, {vault>/changes} ...
 sap.ui.define([
-	"./core", "sap/m/MessageToast", "sap/ui/core/Lib", "sap/ui/core/Manifest", "sap/ui/core/library",
+	"./core", "./models", "sap/m/MessageToast", "sap/ui/core/Lib", "sap/ui/core/Manifest", "sap/ui/core/library",
 	"sap/ui/model/BindingMode", "sap/ui/model/json/JSONModel"
-], (core, MessageToast, Library, Manifest, coreLibrary, BindingMode, JSONModel) => {
+], (core, models, MessageToast, Library, Manifest, coreLibrary, BindingMode, JSONModel) => {
 	"use strict";
 
 	const { IndicationColor, ValueState } = coreLibrary;
@@ -124,7 +124,8 @@ sap.ui.define([
 
 	async function start({ component, services, name = "ui5-odata-vault", store, ...options }) {
 		const vault = await core.Vault.start({
-			...services ? { services } : await fromManifest(component), ...options, store: store ?? defaultStore(name)
+			...services ? { services } : await fromManifest(component), models, ...options,
+			store: store ?? defaultStore(name)
 		});
 		vault.subscribe(show);
 		show(vault.state);

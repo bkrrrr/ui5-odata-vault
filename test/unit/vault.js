@@ -1,5 +1,6 @@
 // A vault in Node, against the test app's service: its "window" has a fetch and a network to switch off.
 import { Vault, memoryStore } from "../../src/vault/index.js";
+import { modelsFor, xhrFor } from "./ui5.js";
 
 export const ROOT = "/odata/v4/orders/";
 export const ROOT_V2 = "/odata/v2/orders/";
@@ -15,15 +16,16 @@ export async function openVault({ baseURL, prepare = () => {}, ...options }) {
 		navigator: { onLine: true },
 		sent: [],
 		network: fetch, // to be replaced by one that breaks
-		XMLHttpRequest: class {},
 		fetch: (input, init) => {
 			if (!scope.navigator.onLine) return Promise.reject(new TypeError("offline"));
 			scope.sent.push(typeof input === "string" ? input : input.url);
 			return scope.network(input, init);
 		}
 	};
+	scope.XMLHttpRequest = xhrFor(scope);
 	prepare(scope);
-	const vault = await Vault.start({ services: [ROOT], store: memoryStore(), scope, automatic: false, ...options });
+	const vault = await Vault.start({ services: [ROOT], store: memoryStore(), scope, models: modelsFor(scope),
+		automatic: false, ...options });
 	/** The app's own request, as the model sends it */
 	const send = async (method, path, body, headers) => {
 		const full = /^(?:\/|http)/.test(path) ? path : `${ROOT}${path}`;

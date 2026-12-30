@@ -5,7 +5,7 @@ const JSON_TYPE = "application/json;odata.metadata=minimal;IEEE754Compatible=tru
 /**
  * How a service talks. The stored rows and the engine are V4 for both versions.
  * @typedef {object} Dialect
- * @property {import("../../record/metadata.js").ServiceMetadata} meta  with V4 types
+ * @property {import("../metadata.js").ServiceInfo} meta  with V4 types
  * @property {Record<string, string>} headers  for reading
  * @property {string} contentType  of a body that is sent
  * @property {string} updateMethod

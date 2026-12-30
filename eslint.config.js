@@ -24,6 +24,6 @@ export default [
 	{
 		// functions passed to page.evaluate() run in the page
 		files: ["test/unit/**/*.js"],
-		languageOptions: { globals: { ...globals.node, document: "readonly", XMLHttpRequest: "readonly" } }
+		languageOptions: { globals: { ...globals.node, document: "readonly", window: "readonly", XMLHttpRequest: "readonly" } }
 	}
 ];
