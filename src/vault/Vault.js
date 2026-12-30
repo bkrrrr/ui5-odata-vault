@@ -226,6 +226,7 @@ export class Vault {
 		for (const { set, filter, drafts } of definitions.values()) {
 			data.fetched.add(set);
 			if (drafts) data.listsDrafts.add(set);
+			if (filter?.trim() === "IsActiveEntity eq false") data.allDrafts.add(set);
 			if (!filter) data.complete.add(set);
 		}
 		return data;

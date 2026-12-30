@@ -7,7 +7,7 @@ const guid = (kind, n) => `${String(kind).padStart(8, "0")}-0000-4000-8000-${Str
 const ID = guid(1, 4), ITEM = guid(2, 30); // order 1003: three items, customer 4
 const SAVED = `Orders(ID=${ID},IsActiveEntity=true)`, DRAFT = `Orders(ID=${ID},IsActiveEntity=false)`;
 const ANY = { "If-Match": "*" };
-const byDraft = { name: "drafts", filter: "IsActiveEntity eq false", expand: "items,products,SiblingEntity" };
+const byDraft = { name: "drafts", filter: "IsActiveEntity eq false", expand: "items,products" };
 
 test.beforeEach(async ({ request }) => {
 	expect((await request.post("/test/reset")).status()).toBe(204);
@@ -32,7 +32,7 @@ const rows = ({ status, body }, fields) => {
 
 test("drafts and saved rows are kept apart, as on the server", async ({ baseURL }) => {
 	const { vault, get, online } = await open(baseURL);
-	await vault.fetch("Orders", { expand: "items,products,SiblingEntity" });
+	await vault.fetch("Orders", { expand: "items,products" });
 	await vault.fetch("Orders", byDraft);
 	await vault.fetch("Customers");
 	await vault.fetch("Assortment");
@@ -43,6 +43,7 @@ test("drafts and saved rows are kept apart, as on the server", async ({ baseURL 
 		// what Fiori elements asks for: my drafts, and saved orders without one
 		["Orders?$filter=(IsActiveEntity eq false or SiblingEntity/IsActiveEntity eq null) and number lt 1005&$orderby=number",
 			["ID", "title", "IsActiveEntity"]],
+		[`${DRAFT}/SiblingEntity`, ["ID", "title", "IsActiveEntity"]], [`${SAVED}/SiblingEntity`, ["ID", "title", "IsActiveEntity"]],
 		[SAVED, ["title", "customer_ID"]], [DRAFT, ["title", "customer_ID"]],
 		...[SAVED, DRAFT].flatMap((order) => [
 			[`${order}/items?$orderby=position`, ["ID", "quantity", "IsActiveEntity"]],
@@ -69,11 +70,13 @@ test("drafts that were not fetched are an error, not missing", async ({ baseURL 
 	await vault.fetch("Items");
 	online(false);
 	expect(await get(DRAFT)).toMatchObject({ status: 504 });
+	expect((await get("Orders?$filter=SiblingEntity/IsActiveEntity eq null")).status).toBe(504);
 	expect((await get(`Orders(ID=${guid(1, 999)},IsActiveEntity=true)`)).status).toBe(404);
 	online(true);
 	await vault.fetch("Orders", { ...byDraft, expand: "" });
 	online(false);
 	expect((await get(DRAFT)).status).toBe(200);
+	expect((await get(DRAFT.replace(ID, guid(1, 5)))).status).toBe(404);
 	expect((await get(`${DRAFT}/items`)).status).toBe(504);
 	expect(rows(await get(`${SAVED}/items`), ["IsActiveEntity"])).toEqual([[true], [true], [true]]);
 });
