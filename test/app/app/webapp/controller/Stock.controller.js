@@ -3,6 +3,14 @@ sap.ui.define(["sap/m/MessageBox", "sap/ui/core/mvc/Controller"], (MessageBox, C
 	"use strict";
 
 	return Controller.extend("shop.orders.controller.Stock", {
+		onImageChosen(event) {
+			const uploader = event.getSource(), row = uploader.getBindingContext("stock");
+			if (event.getParameter("files")?.length) {
+				uploader.setUploadUrl(`${row.getModel().getServiceUrl()}${row.getPath().slice(1)}/image`);
+				uploader.upload();
+			}
+		},
+
 		onUploaded(event) {
 			const { status } = event.getParameters();
 			if (status === 204) {

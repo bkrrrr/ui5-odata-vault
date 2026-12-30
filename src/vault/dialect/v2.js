@@ -105,7 +105,7 @@ function nested(info, set, expands, selects) {
 }
 
 /**
- * @param {import("../../record/metadata.js").ServiceMetadata} outer
+ * @param {import("../metadata.js").ServiceInfo} outer
  * @param {string} root  the service's address
  * @returns {import("./v4.js").Dialect}
  */

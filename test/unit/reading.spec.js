@@ -1,10 +1,11 @@
 // Fetching, updating and removing the data, and when the server is asked.
 import { expect, test } from "@playwright/test";
 import { Vault, memoryStore } from "../../src/vault/index.js";
+import { modelsFor, xhrFor } from "./ui5.js";
 import { ROOT, openVault } from "./vault.js";
 
 const METADATA = `<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx"><edmx:DataServices>
-<Schema Namespace="s"><EntityContainer Name="C"><EntitySet Name="Orders" EntityType="s.Order"/>
+<Schema Namespace="s" xmlns="http://docs.oasis-open.org/odata/ns/edm"><EntityContainer Name="C"><EntitySet Name="Orders" EntityType="s.Order"/>
 <EntitySet Name="Parts" EntityType="s.Part"/></EntityContainer>
 <EntityType Name="Order"><Key><PropertyRef Name="ID"/></Key><Property Name="ID" Type="Edm.Int32"/>
 <Property Name="Status" Type="Edm.String"/><NavigationProperty Name="parts" Type="Collection(s.Part)"/></EntityType>
@@ -15,7 +16,7 @@ const METADATA = `<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.or
 function server(orders) {
 	const state = { orders, up: true };
 	state.scope = {
-		document: { baseURI: "https://x.test/" }, navigator: { onLine: true }, XMLHttpRequest: class {},
+		document: { baseURI: "https://x.test/" }, navigator: { onLine: true },
 		fetch: async (input) => {
 			if (!state.up) throw new TypeError("no route");
 			const url = new URL(typeof input === "string" ? input : input.url);
@@ -28,13 +29,14 @@ function server(orders) {
 			return Response.json({ value: rows.slice(at, at + 2), ...more });
 		}
 	};
+	state.scope.XMLHttpRequest = xhrFor(state.scope);
 	state.read = async (path) => {
 		const response = await state.scope.fetch(`https://x.test/srv/${path}`);
 		return (await response.json()).value?.map((o) => o.ID) ?? response.status;
 	};
 	return state;
 }
-const start = (s, options) => Vault.start({ services: ["/srv"], scope: s.scope, store: memoryStore(), automatic: false, ...options });
+const start = (s, options) => Vault.start({ services: ["/srv"], scope: s.scope, models: modelsFor(s.scope), store: memoryStore(), automatic: false, ...options });
 const order = (ID, Status = "open", more = {}) => ({ ID, Status, ...more });
 
 test("all pages are fetched; update takes new, changed and removed rows; reset removes all", async () => {

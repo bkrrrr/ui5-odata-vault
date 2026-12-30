@@ -165,7 +165,10 @@ test("XMLHttpRequest gets the file as it asks for it", async ({ page, baseURL })
 	await page.goto("/app/index.html");
 	const seen = await page.evaluate(async (path) => {
 		const { Vault, memoryStore: memory } = await import("/src/vault/index.js");
-		const vault = await Vault.start({ services: ["/odata/v4/pictures/"], store: memory(), mode: "local", automatic: false });
+		const models = await new Promise((resolve, reject) => {
+			window.sap.ui.require(["ui5/odata/vault/models"], resolve, reject);
+		});
+		const vault = await Vault.start({ services: ["/odata/v4/pictures/"], store: memory(), models, mode: "local", automatic: false });
 		await vault.fetch("Products", { media: ["image"] });
 		const get = (responseType) => new Promise((resolve) => {
 			const xhr = new XMLHttpRequest();

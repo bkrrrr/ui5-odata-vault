@@ -3,7 +3,7 @@
 //
 // A draft's rows are changes of the kind "create" with the state "draft": write() changes them like other new rows.
 
-import { isDraftSet } from "../record/metadata.js";
+import { isDraftSet } from "./metadata.js";
 import { checkNoDraft, checkRowFree, create, fileFields, insert, isTemporary, removeRow, updateRow, upload } from "./changes.js";
 import { ODataError, unsupported } from "./errors.js";
 import { filesOf } from "./media.js";

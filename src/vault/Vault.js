@@ -5,7 +5,6 @@
 //   const vault = await Vault.start({ services: ["/odata/v4/orders/"], store });   // before the model exists
 //   await vault.fetch("Orders", { filter: "status eq 'open'", expand: "items,customer" });
 
-import { parseMetadata } from "../record/metadata.js";
 import { automatic } from "./automatic.js";
 import { batchAnswer, batchRequests } from "./batch.js";
 import { Changes, write } from "./changes.js";
@@ -15,14 +14,17 @@ import { answer, errorAnswer, read } from "./engine.js";
 import { v2 } from "./dialect/v2.js";
 import { v4 } from "./dialect/v4.js";
 import { ODataError, notStored, unsupported } from "./errors.js";
-import { wrapHttp } from "./http.js";
+import { OWN_HEADER, wrapHttp } from "./http.js";
 import { bodyOf, describe, each, mediaFields, toBase64 } from "./media.js";
+import { fromV2, fromV4 } from "./metadata.js";
 import { parseExpand } from "./options.js";
 import { entityPath, sendChanges } from "./sync.js";
 
 const READING = new Set(["GET", "HEAD"]);
+const METADATA_HEADERS = { "Content-Type": "application/xml", "OData-Version": "4.0" };
 /** How long a server may take to say that it is there, in milliseconds */
 const REACH_TIMEOUT = 5000;
+let vaults = 0;
 
 /**
  * @typedef {object} Definition  what a fetch loads; update() loads it again
@@ -42,6 +44,10 @@ const REACH_TIMEOUT = 5000;
  * @property {string} [filter]
  * @property {string} [expand]
  * @property {string[]} [media]  images and files to load too: "image", or "items/photo" of what is expanded
+ *
+ * @typedef {object} Models
+ * @property {(options: { serviceUrl: string, version: string, headers: Record<string, string> }) => Promise<any>}
+ *   requestMetadata  a service's metadata, as UI5 has it
  *
  * @typedef {object} Service
  * @property {string} root  absolute, ending in "/"
@@ -124,6 +130,8 @@ export class Vault {
 	/** @type {Set<Service>} */
 	#stale = new Set();
 	#busy = 0;
+	/** The $metadata that UI5's model is about to read, by the service's root */
+	#documents = new Map();
 	/** @type {Required<Keep>[]} */
 	#keeps;
 	/** @type {ReturnType<typeof automatic> | null} */
@@ -131,6 +139,10 @@ export class Vault {
 	/** @type {VaultState["problem"]} */
 	#problem = null;
 	#version = 0;
+	#models;
+	#ownHeaders = { [OWN_HEADER]: String(++vaults) };
+	/** By service root and $metadata text @type {Map<string, import("./metadata.js").ServiceInfo>} */
+	#infos = new Map();
 
 	/**
 	 * @param {object} options
@@ -144,8 +156,9 @@ export class Vault {
 	 * @param {() => Record<string, string> | Promise<Record<string, string>>} [options.headers]  for the vault's own
 	 *   requests, for example an Authorization
 	 * @param {any} [options.scope]  the window
+	 * @param {Models} options.models  UI5's models: the module ui5/odata/vault/models
 	 */
-	constructor({ services, store, mode = "auto", keep = [], headers = () => ({}), scope = globalThis }) {
+	constructor({ services, store, models, mode = "auto", keep = [], headers = () => ({}), scope = globalThis }) {
 		if (!services?.length) throw new Error("ui5-odata-vault: which services? { services: [\"/odata/v4/orders/\"] }");
 		const base = scope.document?.baseURI ?? scope.location?.href;
 		this.#services = services.map((url) => {
@@ -163,6 +176,7 @@ export class Vault {
 			return { service: target.root, set, name, filter, expand, media };
 		});
 		this.#store = store;
+		this.#models = models;
 		this.#mode = mode;
 		this.#headers = headers;
 		this.#scope = scope;
@@ -221,6 +235,7 @@ export class Vault {
 			service.metadata = of("metadata", service.root)[0]?.[1] ?? null;
 			service.definitions = new Map(of("fetch", service.root).map(([, definition]) => [definition.name, definition]));
 			if (!service.metadata) continue;
+			await this.#readInfo(service.root, service.metadata);
 			const { aliases } = service.data ?? {};
 			service.data = this.#newData(service, service.metadata, service.definitions);
 			if (aliases) service.data.aliases = aliases;
@@ -233,8 +248,19 @@ export class Vault {
 		}
 	}
 
+	/** UI5's model reads the document we have: #handle answers its request */
+	async #readInfo(root, metadata) {
+		const id = `${root}|${metadata}`;
+		if (this.#infos.has(id)) return;
+		const version = /<(?:\w+:)?Edmx\s[^>]*Version="4/.test(metadata) ? "4.0" : "2.0";
+		this.#documents.set(root, metadata);
+		const raw = await this.#models.requestMetadata({ serviceUrl: root, version, headers: this.#ownHeaders });
+		for (const old of this.#infos.keys()) if (old.startsWith(`${root}|`)) this.#infos.delete(old);
+		this.#infos.set(id, version === "4.0" ? fromV4(raw) : fromV2(raw));
+	}
+
 	#newData({ root }, metadata, definitions) {
-		const meta = parseMetadata(metadata);
+		const meta = this.#infos.get(`${root}|${metadata}`);
 		const data = new Data(meta.version === "4.0" ? v4(meta) : v2(meta, root));
 		for (const { set, filter, drafts } of definitions.values()) {
 			data.fetched.add(set);
@@ -263,6 +289,7 @@ export class Vault {
 
 	/** @type {import("./http.js").Handler} */
 	async #handle({ ...request }, network) {
+		if (request.headers[OWN_HEADER]) return this.#answerOwn(request, network);
 		await this.#ready;
 		if (request.body instanceof Blob && request.body.type) request.headers = { "content-type": request.body.type, ...request.headers };
 		request.body = await bodyOf(request.body);
@@ -287,6 +314,13 @@ export class Vault {
 		if (local?.complete) return local.answer;
 		const result = this.#hasNetwork ? await send() : null;
 		return result ?? (await this.#answer(service, request)).answer;
+	}
+
+	/** A request of the vault's own models */
+	async #answerOwn({ url }, network) {
+		const { root } = this.#serviceOf(url);
+		if (!url.startsWith(`${root}$metadata`)) return network();
+		return { status: 200, headers: METADATA_HEADERS, body: this.#documents.get(root) };
 	}
 
 	/** Whether the stored data comes before the server: it knows something the server does not */
@@ -338,8 +372,7 @@ export class Vault {
 	async #answer(service, { method, url, headers, body }, final = true) {
 		const path = url.slice(service.root.length), [resource] = path.split("?");
 		if (resource === "$metadata" && service.metadata) {
-			const xml = { "Content-Type": "application/xml", "OData-Version": "4.0" };
-			return { answer: { status: 200, headers: xml, body: service.metadata }, complete: true };
+			return { answer: { status: 200, headers: METADATA_HEADERS, body: service.metadata }, complete: true };
 		}
 		// a security token (HEAD on the service): none needed here, and the next online request gets a new one
 		if (method === "HEAD") return { answer: answer(200, null), complete: true };
@@ -464,6 +497,7 @@ export class Vault {
 	async #updateAll(services = this.#services) {
 		for (const service of services.filter((s) => s.definitions.size)) {
 			const metadata = await this.#text(service, `${service.root}$metadata`);
+			await this.#readInfo(service.root, metadata);
 			const next = { ...service, metadata, data: this.#newData(service, metadata, new Map()) };
 			next.data.media = service.data.media; // what has not changed is not loaded again
 			const fetchedAt = new Date().toISOString();
@@ -636,6 +670,7 @@ export class Vault {
 		for (const service of candidates) {
 			if (!service.metadata) {
 				const metadata = await this.#text(service, `${service.root}$metadata`);
+				await this.#readInfo(service.root, metadata);
 				await this.#save(service, { metadata, data: this.#newData(service, metadata, service.definitions) });
 			}
 			if (service.data.meta.sets[set]) found.push(service);

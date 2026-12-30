@@ -1,7 +1,7 @@
 // Changes made while offline: what the app's POST, PATCH and DELETE do to the local data, and the list of
 // them that is sent later. What the server sent stays as it is; the changes are laid over it.
 
-import { isDraftSet, isInside } from "../record/metadata.js";
+import { isDraftSet, isInside } from "./metadata.js";
 import { activate, applySaved, canDraft, draftAction, edit, saveOnServer } from "./drafts.js";
 import { toBase64 } from "./media.js";
 import { answer, entityAnswer, locate, parseUrl } from "./engine.js";

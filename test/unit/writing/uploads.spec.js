@@ -307,7 +307,10 @@ test("the page's own ways to send a file: XMLHttpRequest and fetch, with and wit
 	await page.goto("/app/index.html");
 	const seen = await page.evaluate(async (path) => {
 		const { Vault, memoryStore: memory } = await import("/src/vault/index.js");
-		const vault = await Vault.start({ services: ["/odata/v4/pictures/"], store: memory(), mode: "local", automatic: false });
+		const models = await new Promise((resolve, reject) => {
+			window.sap.ui.require(["ui5/odata/vault/models"], resolve, reject);
+		});
+		const vault = await Vault.start({ services: ["/odata/v4/pictures/"], store: memory(), models, mode: "local", automatic: false });
 		await vault.fetch("Products", { media: ["image"] });
 		const xhr = (method, body, type, responseType = "") => new Promise((resolve) => {
 			const request = new XMLHttpRequest();
