@@ -26,7 +26,8 @@ sap.ui.define([
 		},
 
 		onReset() {
-			const remove = this.bundle.getText("resetAction"), pending = Vault.getModel().getProperty("/pending");
+			const { pending: unsent, drafts } = Vault.getModel().getData();
+			const remove = this.bundle.getText("resetAction"), pending = unsent + drafts;
 			const question = pending ? this.bundle.getText("resetUnsent", [pending]) : this.bundle.getText("resetQuestion");
 			MessageBox[pending ? "warning" : "confirm"](question, {
 				actions: [remove, MessageBox.Action.CANCEL],

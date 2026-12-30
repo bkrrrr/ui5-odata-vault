@@ -119,7 +119,7 @@ The model `vault` has a text for when there is something to say: "Offline", "2 n
 For a page of your own, bind to this model and call the vault (below). It is a JSON model with `online`, `busy` (for a
 control's `busy`), `problem` (why the last sync failed),
 `sets` (`set`, `with`, `filter`, `rows`, `fetchedAt`, `pending`, `conflicts`, `status`), `pending` and `conflicts`
-(numbers) and `changes` (`id`, `set`, `title`, `kind`, `state`, `message`, `fields`, `status`). A `status` has a `text` and
+(numbers), `drafts` (not saved yet) and `changes` (`id`, `set`, `title`, `kind`, `state`, `message`, `fields`, `status`). A `status` has a `text` and
 a `state` for an `ObjectStatus`.
 
 ### Fetch, update, reset
@@ -162,8 +162,9 @@ const { sent, open } = await vault.sync();
   `$orderby`, `$top`, `$skip`, `$count`, `$select`, `$expand`, `$search` (words and phrases), `$batch`
 - `POST`, `PATCH` (V2: `MERGE`), `DELETE`, new records with their items (deep create)
 - **Drafts** (CAP, RAP) can be read and changed: a draft and its saved record are kept apart, with their own items. Fetch them
-  by name: `{ name: "drafts", filter: "IsActiveEntity eq false", expand: "items" }`. Starting, saving and discarding a
-  draft are actions of the service and need the server
+  by name: `{ name: "drafts", filter: "IsActiveEntity eq false", expand: "items" }`
+- **Editing with drafts** (V4, CAP): the service's own actions for Edit, Save and Discard work, and so do new records. See
+  [Drafts on the device](#drafts-on-the-device)
 - **What belongs to a changed record:** if the service does not say which fields connect two sets, only the server knows,
   so after a change the app gets an error for that navigation until the next sync. For a choice that depends on a
   field, like the products a customer may order, keep the whole set and filter it: `Assortment?$filter=customer eq 2`
@@ -172,6 +173,24 @@ const { sent, open } = await vault.sync();
   has changed; without ETags, each time. If the server refuses one, the console says so and the rest is kept
 - Anything else, for example `$apply`, functions and actions, gets an error that names it, never a wrong result
 - Text is sorted by character code, as most databases do. A server with a language's own order sorts differently
+
+### Drafts on the device
+
+An app that edits with drafts calls the same actions as before. Without the server, the vault does them:
+
+- **Edit** copies the record with its items. The items must be on the device, so `expand` them.
+- **The draft stays on the device** until the person saves or discards it, also over a restart. Nothing is sent, and nobody
+  else is kept from editing the record. `drafts` in the model `vault` has their number.
+- **Save** compares the draft with what was there and sends the differences: the record and its items in one request, all
+  or nothing.
+- **Conflicts** are noticed for the whole record: also if someone else only changed an item. If someone is editing it, the
+  change waits for a later sync.
+- Checks and values that the service makes come only with the sync. If it refuses the record, edit and save it again.
+
+As long as there is a draft on the device, the app works with the stored data, as it does while changes wait.
+
+Not yet: saving or discarding a draft that was started on the server, and RAP services, which may refuse to have saved
+records changed directly.
 
 ### Where the data is
 
@@ -191,7 +210,7 @@ The SQLite plugin can encrypt: give it a secret, then `store: sqliteStore("my-ap
 
 ### Good to know
 
-- Not possible offline: file uploads, files of V2 services, `PUT`, links to other records (`@odata.bind`, `$links`), and Fiori elements' drafts.
+- Not possible offline: file uploads, files of V2 services, `PUT`, links to other records (`@odata.bind`, `$links`). Apps made with Fiori elements are not tested.
 - All stored rows are held in memory, files too. Thousands of rows are fine; do not fetch a whole system. Keep small
   images, not original photos: each file is a request of its own, and takes a third more space than on the server.
 - A page whose Content Security Policy limits images must allow `img-src data:`.

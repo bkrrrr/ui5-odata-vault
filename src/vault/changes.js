@@ -1,6 +1,8 @@
 // Changes made while offline: what the app's POST, PATCH and DELETE do to the local data, and the list of
 // them that is sent later. What the server sent stays as it is; the changes are laid over it.
 
+import { isDraftSet, isInside } from "../record/metadata.js";
+import { activate, draftAction, edit } from "./drafts.js";
 import { answer, entityAnswer, locate, parseUrl } from "./engine.js";
 import { ODataError, notStored, unsupported } from "./errors.js";
 
@@ -13,12 +15,24 @@ import { ODataError, notStored, unsupported } from "./errors.js";
  * @property {string} key  the row's key, as Data has it
  * @property {Record<string, any>} body  what is sent: the fields the app set
  * @property {Record<string, any>} [row]  create: the whole row as it is shown
- * @property {{ set: string, key: string, nav: string }} [parent]  create: made in the list of another row
+ * @property {{ set: string, key: string, nav: string }} [parent]  the row in whose list it was made; the others have it
+ *   if they came with a draft
+ * @property {boolean} [deep]  the change of a record that is sent as one, with the changes of its items
+ * @property {Origin} [origin]  of a draft's row: the saved one it was copied from
  * @property {string} [etag]  the version it was based on
  * @property {import("./Data.js").StoredRow} [before]  the row it was based on
- * @property {"pending" | "sending" | "conflict" | "rejected" | "unclear"} state
+ * @property {"draft" | "pending" | "sending" | "conflict" | "rejected" | "unclear"} state
  * @property {string} [message]  why the server did not take it
  * @property {object | null} [server]  conflict: the server's row now, null when it was deleted
+ */
+
+/**
+ * @typedef {object} Origin
+ * @property {Record<string, any>} row  as the app saw it, with changes that were not sent yet
+ * @property {import("./Data.js").StoredRow["links"]} links
+ * @property {string} [etag]  the version on the server
+ * @property {import("./Data.js").StoredRow} [before]
+ * @property {{ nav: string, set: string, key: string, row: object, before?: import("./Data.js").StoredRow }[]} children
  */
 
 const NUMBER_KEYS = /^Edm\.(?:Int32|Int64|Decimal)$/;
@@ -79,10 +93,10 @@ export class Changes {
 		const data = base.copy();
 		for (const c of this.list) {
 			if (c.kind === "create") {
-				const { navigation } = data.info(c.set);
-				const lists = Object.keys(navigation).filter((n) => navigation[n].many);
-				const links = Object.fromEntries(lists.map((n) => [n, []]));
-				data.put(c.set, c.key, { row: c.row, links, from: [] });
+				data.put(c.set, c.key, { row: c.row, links: linksOfNew(data, c), from: [] });
+				const saved = c.origin && data.keyOf(c.set, { ...c.row, IsActiveEntity: true });
+				const active = saved && data.get(c.set, saved);
+				if (active) data.put(c.set, saved, { ...active, row: { ...active.row, HasDraftEntity: true } });
 				const owner = c.parent && data.get(c.parent.set, c.parent.key);
 				if (owner?.links[c.parent.nav]) {
 					const list = [...owner.links[c.parent.nav], c.key];
@@ -98,6 +112,23 @@ export class Changes {
 		}
 		return data;
 	}
+}
+
+/** The rows that belong to a new one. Its items follow; for others, a draft has those of its saved row */
+function linksOfNew(data, /** @type {Change} */ { set, row = {}, origin }) {
+	const { navigation, joins } = data.info(set), links = {};
+	for (const nav of Object.keys(navigation)) {
+		if (nav === "SiblingEntity" || nav === "DraftAdministrativeData") continue;
+		const { many } = navigation[nav];
+		if (joins[nav] || isInside(data.meta.sets, set, nav)) {
+			if (many) links[nav] = [];
+		} else if (origin && nav in origin.links) links[nav] = origin.links[nav];
+		else if (many) links[nav] = null; // only the server knows
+	}
+	if (!origin) return links;
+	const { IsActiveEntity, HasActiveEntity, HasDraftEntity, DraftMessages } = row;
+	const before = { ...origin.row, IsActiveEntity, HasActiveEntity, HasDraftEntity, DraftMessages };
+	return data.linksAfter(set, { row: before, links }, row);
 }
 
 /** A row and those that are deleted with it, as [set, key] */
@@ -145,6 +176,10 @@ function fieldsOf(data, set, body) {
 export function write(base, changes, { method, url, body }, group, anySet) {
 	const data = changes.over(base);
 	const { path, steps, options } = parseUrl(url);
+	const action = method === "POST" ? draftAction(data, steps) : null;
+	if (action) {
+		return draft(base, changes, data, { ...action, path, step: steps[0], options, given: JSON.parse(body || "{}") }, group);
+	}
 	const { set, rows, single, parent, rest } = locate(data, steps, path);
 	if (rest.length) throw unsupported(`${method} ${path}`);
 	const given = body ? JSON.parse(body) : {};
@@ -152,69 +187,148 @@ export function write(base, changes, { method, url, body }, group, anySet) {
 	if (method === "POST") {
 		if (single) throw unsupported(`${method} ${path}`);
 		if (!anySet && !parent && !data.fetched.has(set)) throw notStored(`the list ${set}`);
+		if (parent) checkNoDraft(data, changes, parent.set, parent.row);
 		const owner = parent && { ...parent, key: data.keyOf(parent.set, parent.row) };
 		const row = create(data, changes, set, given, group, owner);
-		const view = changes.over(base);
-		try {
-			return entityAnswer(view, set, row, options, 201);
-		} catch (error) {
-			if (!(error instanceof ODataError) || !options.$expand) throw error;
-			// an $expand to rows that are not on the device: the new row alone
-			return entityAnswer(view, set, row, { $select: options.$select ?? "*" }, 201);
-		}
+		return rowAnswer(changes.over(base), set, row, options, 201);
 	}
 	if (!single) throw unsupported(`${method} ${path}`);
 	if (!rows.length) throw new ODataError(404, `"${path}" does not exist`);
 	const key = data.keyOf(set, rows[0]);
-	const known = changes.find(set, key);
-	if (known) {
-		if (known.state === "sending" || known.state === "unclear") {
-			const error = new ODataError(409, "The connection broke while this was being sent. Sync first, then change it.");
-			error.final = true; // the server may have it, or get it later
-			throw error;
-		}
-		changes.join(known.group, group);
-	}
-	const before = base.get(set, key) ?? known?.before;
+	checkNoDraft(data, changes, set, rows[0]);
 
 	if (method === "PATCH") {
 		const { keys } = data.info(set);
 		const { fields, nested } = fieldsOf(data, set, given);
 		if (Object.keys(nested).length) throw unsupported(`${set} with nested rows in a PATCH`);
 		for (const k of keys) delete fields[k];
-		if (known) {
-			Object.assign(known.body, fields);
-			if (known.row) Object.assign(known.row, fields);
-			// corrected: the whole group may go again
-			for (const c of changes.list) if (c.group === known.group && c.state === "rejected") c.state = "pending";
-		} else {
-			changes.list.push({ id: changes.nextId, group, kind: "update", set, key, body: fields,
-				etag: before.row["@odata.etag"], before, state: "pending" });
-		}
+		updateRow(base, changes, set, key, fields, group);
 		const view = changes.over(base);
 		return entityAnswer(view, set, view.get(set, key).row, { $select: options.$select ?? "*" });
 	}
 	if (method !== "DELETE") throw unsupported(`${method} ${path}`);
-	const gone = withChildren(data, set, key).map(([s, k]) => changes.find(s, k)).filter(Boolean);
-	const inside = known ? changes.inside(known) : [];
-	changes.remove([...gone, ...inside]);
-	if (known?.kind !== "create") {
-		changes.list.push({ id: changes.nextId, group: known?.group ?? group, kind: "delete", set, key, body: {},
-			etag: known?.etag ?? before.row["@odata.etag"], before, state: "pending" });
-	}
+	removeRow(data, base, changes, set, key, group);
 	return answer(204, null);
 }
 
+/** Edit, save, check or discard a draft */
+function draft(base, changes, data, { set, does, path, step, options, given }, group) {
+	const row = /** @type {Record<string, any>} */ (locate(data, [step], path).rows?.[0]);
+	if (does === "edit") {
+		const key = edit(data, base, changes, set, row, given.PreserveChanges), view = changes.over(base);
+		return rowAnswer(view, set, view.get(set, key).row, options, 201);
+	}
+	if (row.IsActiveEntity !== false) throw new ODataError(400, `"${path}": it is not a draft`);
+	if (does === "activate") {
+		const { key, isNew } = activate(data, base, changes, set, row, group), view = changes.over(base);
+		return rowAnswer(view, set, view.get(set, key).row, options, isNew ? 201 : 200);
+	}
+	if (changes.find(set, data.keyOf(set, row))?.state !== "draft") throw unsupported(`"${path}" of a draft on the server`);
+	if (does === "prepare") return rowAnswer(data, set, row, options, 200); // only the server can check it: when it is sent
+	removeRow(data, base, changes, set, data.keyOf(set, row), group);
+	return answer(204, null);
+}
+
+/** A row that was just made, with an $expand as far as the rows are on the device */
+function rowAnswer(view, set, row, options, status) {
+	try {
+		return entityAnswer(view, set, row, options, status);
+	} catch (error) {
+		if (!(error instanceof ODataError) || !options.$expand) throw error;
+		return entityAnswer(view, set, row, { $select: options.$select ?? "*" }, status);
+	}
+}
+
+const finalError = (message) => {
+	const error = new ODataError(409, message);
+	error.final = true;
+	return error;
+};
+
+/** A change that may have reached the server must not be changed any more @param {Change | null} change */
+export function checkFree(change) {
+	if (change?.state !== "sending" && change?.state !== "unclear") return;
+	// the server may have it, or get it later
+	throw finalError("The connection broke while this was being sent. Sync first, then change it.");
+}
+
+/** A saved record that has a draft on the device is only changed through that */
+function checkNoDraft(data, changes, set, row) {
+	if (!isDraftSet(data.info(set)) || !row.IsActiveEntity) return;
+	const found = changes.find(set, data.keyOf(set, { ...row, IsActiveEntity: false }));
+	if (found?.state === "draft") throw finalError("This record is being edited: save or discard the draft first");
+}
+
+/** @param {Changes} changes @param {Omit<Change, "id">} change */
+export function insert(changes, change) {
+	const added = /** @type {Change} */ ({ id: changes.nextId, ...change });
+	changes.list.push(added);
+	return added;
+}
+
+/**
+ * Changes fields of a row.
+ * @param {{ etag?: string, before?: import("./Data.js").StoredRow, parent?: Change["parent"] | null }} [based]  the
+ *   version it is based on, if that is not the stored one
+ */
+export function updateRow(base, changes, set, key, fields, group, based = {}) {
+	const known = changes.find(set, key);
+	checkFree(known);
+	if (!known) {
+		const before = based.before ?? base.get(set, key);
+		return insert(changes, { group, kind: "update", set, key, body: fields, etag: based.etag ?? before.row["@odata.etag"],
+			before, state: "pending", ...based.parent && { parent: based.parent } });
+	}
+	Object.assign(known.body, fields);
+	if (known.row) Object.assign(known.row, fields);
+	if (based.parent) known.parent ??= based.parent;
+	if (known.state === "draft") return known;
+	changes.join(known.group, group);
+	// corrected: the whole group may go again
+	for (const c of changes.list) if (c.group === known.group && c.state === "rejected") c.state = "pending";
+	return known;
+}
+
+/** Deletes a row and what is inside it: a new one is just forgotten */
+export function removeRow(data, base, changes, set, key, group, based = {}) {
+	const known = changes.find(set, key);
+	checkFree(known);
+	if (known && known.state !== "draft") changes.join(known.group, group);
+	const before = based.before ?? base.get(set, key) ?? known?.before;
+	const gone = withChildren(data, set, key).map(([s, k]) => changes.find(s, k)).filter(Boolean);
+	const inside = known ? changes.inside(known) : [];
+	changes.remove([...known ? [known] : [], ...gone, ...inside]);
+	if (known?.kind === "create") return;
+	const parent = known?.parent ?? based.parent;
+	insert(changes, { group: known?.group ?? group, kind: "delete", set, key, body: {},
+		etag: known?.etag ?? before.row["@odata.etag"], before, state: "pending", ...parent && { parent } });
+}
+
 /** Adds a new row, and the new rows inside it. @returns {object} the row */
-function create(data, changes, set, given, group, parent) {
-	const { keys, properties, computed, joins } = data.info(set);
+export function create(data, changes, set, given, group, parent) {
+	const { keys, properties, computed, joins, draft: actions } = data.info(set);
 	const { fields, nested } = fieldsOf(data, set, given);
-	const row = { ...Object.fromEntries(Object.keys(properties).map((p) => [p, null])), ...fields };
+	const empty = (p) => (properties[p].startsWith("Collection(") ? [] : null);
+	/** @type {Record<string, any>} */
+	const row = { ...Object.fromEntries(Object.keys(properties).map((p) => [p, empty(p)])), ...fields };
+	let state = /** @type {Change["state"]} */ ("pending");
+	if (isDraftSet(data.info(set))) {
+		// new records are drafts, unless the app says otherwise
+		if (parent || actions) row.IsActiveEntity ??= parent?.row.IsActiveEntity ?? false;
+		Object.assign(row, { HasActiveEntity: false, HasDraftEntity: false });
+		if (!parent && row.IsActiveEntity === false) {
+			if (!actions?.activate) throw unsupported(`a new draft of ${set}`);
+			state = "draft";
+			group = -changes.nextId; // no other change may join it
+		}
+	}
 	if (parent) {
 		for (const [own, other] of data.info(parent.set).joins[parent.nav] ?? []) row[other] = parent.row[own];
 		// a new row in a new row: they can only be sent together
 		const maker = changes.find(parent.set, parent.key);
-		if (maker?.kind === "create") {
+		if (maker?.state === "draft") {
+			({ state, group } = maker);
+		} else if (maker?.kind === "create") {
 			changes.join(maker.group, group);
 			group = maker.group;
 		}
@@ -232,7 +346,7 @@ function create(data, changes, set, given, group, parent) {
 	}
 	const key = data.keyOf(set, row);
 	if (data.get(set, key)) throw new ODataError(409, `${set} ${key} exists already`);
-	changes.list.push({ id, group, kind: "create", set, key, body: fields, row, state: "pending",
+	changes.list.push({ id, group, kind: "create", set, key, body: fields, row, state,
 		...parent ? { parent: { set: parent.set, key: parent.key, nav: parent.nav } } : {} });
 	for (const [nav, children] of Object.entries(nested)) {
 		const target = data.navigation(set, nav).set;
