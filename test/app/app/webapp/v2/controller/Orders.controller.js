@@ -3,7 +3,7 @@ sap.ui.define([
 ], (MessageBox, Controller, Filter, FilterOperator) => {
 	"use strict";
 
-	return Controller.extend("shop.v2.controller.Orders", {
+	return Controller.extend("shop.orders.v2.controller.Orders", {
 		onUpdateFinished(event) {
 			this.byId("count").setText(this._text("ordersCount", [event.getParameter("total")]));
 		},

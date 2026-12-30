@@ -1,0 +1,11 @@
+# OpenUI5 itself comes from @abnamo/openui5 (server.js), nothing from SAP's CDN.
+specVersion: "4.0"
+type: application
+metadata:
+  name: shop.orders
+builder:
+  componentPreload:
+    namespaces:
+      - shop/orders
+      - shop/orders/v2
+      - shop/orders/draft

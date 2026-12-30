@@ -1,4 +1,4 @@
-// The service with its sample data, OpenUI5, the app and the package's sources on one port.
+// The service with its sample data, OpenUI5 and the app as UI5 Tooling built it (npm run build), on one port.
 //   POST /test/reset   the sample data again
 import cov2ap from "@cap-js-community/odata-v2-adapter";
 import cds from "@sap/cds";
@@ -28,9 +28,8 @@ cds.on("bootstrap", (app) => {
 	});
 	// the same services as OData V2, under /odata/v2/. At once: "listening" comes only from the command line
 	app.use(cov2ap({ target: `http://localhost:${port}`, registerOnListening: false }));
-	app.use("/resources", express.static(folder("../../ui5/src")), express.static(resources));
-	app.use("/src", express.static(folder("../../src")));
-	app.use("/app", express.static(folder("app/webapp")));
+	app.use("/resources", express.static(folder("app/dist/resources")), express.static(resources));
+	app.use("/app", express.static(folder("app/dist")));
 });
 cds.on("served", async () => {
 	await fill();

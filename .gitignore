@@ -5,3 +5,4 @@ playwright-report/
 .DS_Store
 .oven/
 .features-gen/
+test/app/app/dist/

@@ -24,10 +24,6 @@
     "mock data"
   ],
   "exports": {
-    ".": {
-      "types": "./types/vault/index.d.ts",
-      "default": "./src/vault/index.js"
-    },
     "./record": {
       "types": "./types/record/index.d.ts",
       "default": "./src/record/index.js"
@@ -44,13 +40,13 @@
     "LICENSE.md"
   ],
   "scripts": {
-    "build": "node scripts/build.js",
+    "build": "cd test/app/app && ui5 build --clean-dest --include-dependency ui5.odata.vault",
     "pretest": "npm run build && bddgen",
     "test": "playwright test --max-failures=10",
     "start": "npm run build && node test/app/server.js",
     "lint": "eslint . && ui5lint",
     "types": "tsc -p tsconfig.types.json",
-    "prepublishOnly": "npm run types && npm run build"
+    "prepublishOnly": "npm run types"
   },
   "engines": {
     "node": ">=26"
@@ -71,8 +67,8 @@
     "@playwright/test": "1.64.1",
     "@sap/cds": "^10.2.3",
     "@types/node": "^26.6.11",
+    "@ui5/cli": "4.1.0",
     "@ui5/linter": "^1.20.0",
-    "esbuild": "^0.28.0",
     "eslint": "10.16.0",
     "express": "^5",
     "globals": "17.14.0",

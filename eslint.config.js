@@ -6,7 +6,7 @@ const LENGTH = { code: 120, tabWidth: 4, ignoreStrings: true, ignoreTemplateLite
 const LINES = { skipBlankLines: true, skipComments: true };
 
 export default [
-	{ ignores: ["node_modules/", ".features-gen/", "types/", "playwright-report/", "test-results/", "dist/", "test/app/app/dist/"] },
+	{ ignores: ["node_modules/", ".features-gen/", "types/", "playwright-report/", "test-results/", "test/app/app/dist/"] },
 	js.configs.recommended,
 	{
 		files: ["**/*.js"],
