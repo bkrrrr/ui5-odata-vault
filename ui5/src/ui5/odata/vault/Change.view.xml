@@ -26,7 +26,7 @@
 			<VBox>
 				<MessageStrip id="reason" class="sapUiSmallMarginBottom" type="{= ${change>/state} === 'unclear' ? 'Warning' : 'Error' }"
 					showIcon="true" text="{change>/reason}" visible="{= !!${change>/reason} }"/>
-				<Table id="fields" items="{change>/fields}" visible="{= ${change>/kind} !== 'delete' }">
+				<Table id="fields" items="{change>/fields}" visible="{= ${change>/kind} !== 'delete' &amp;&amp; ${change>/kind} !== 'activate' }">
 					<headerToolbar>
 						<Toolbar>
 							<Title text="{i18n>fieldsTitle}" level="H2"/>

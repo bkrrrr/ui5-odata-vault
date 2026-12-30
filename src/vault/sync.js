@@ -3,6 +3,7 @@
 
 import { httpMessage, parseMultipart } from "../record/batch.js";
 import { isTemporary } from "./changes.js";
+import { applySaved } from "./drafts.js";
 import { ODataError } from "./errors.js";
 
 const messageOf = (json) => json?.error?.message?.value ?? json?.error?.message;
@@ -44,6 +45,7 @@ function rowOf(data, set, row) {
 /** What a change sends: a new row takes its own new rows along */
 function bodyOf(changes, change) {
 	const body = { ...change.body };
+	if (change.kind !== "create") return body; // a list in it would replace the server's: its new rows go on their own
 	for (const child of changes.list.filter((c) => c.kind === "create" && c.parent?.set === change.set
 		&& c.parent.key === change.key)) {
 		(body[child.parent.nav] ??= []).push(bodyOf(changes, child));
@@ -86,9 +88,14 @@ function deepBodyOf(data, changes, change) {
 }
 const NOT_SENT = new Set(["HasActiveEntity", "HasDraftEntity", "DraftMessages"]);
 
-/** The new rows a group refers to that are not sent with it: they have to go first */
+/** What has to go before a group: new rows it refers to, and all changes of a draft before that is saved */
 function waitsFor(data, changes, group) {
 	return group.flatMap((change) => {
+		// in one request CAP would save the draft as it was before them
+		if (change.kind === "activate") {
+			const isOfDraft = (c) => change.rows.some(([set, key]) => c.set === set && c.key === key);
+			return changes.list.filter((c) => c !== change && isOfDraft(c));
+		}
 		const { navigation, joins } = data.info(change.set);
 		const row = { ...change.before?.row, ...change.row, ...change.body };
 		return Object.entries(joins).filter(([nav]) => !navigation[nav].many).flatMap(([nav, join]) => {
@@ -107,13 +114,15 @@ const refersToTemporary = (data, change) => Object.entries(data.info(change.set)
 
 function batchOf(data, changes, group) {
 	const { headers: { Accept }, contentType, updateMethod } = data.dialect;
-	const methods = { create: "POST", update: updateMethod, delete: "DELETE" };
+	const methods = { create: "POST", update: updateMethod, delete: "DELETE", activate: "POST" };
 	const boundary = `sync_${group[0].id}`, set = `changes_${group[0].id}`;
 	const parts = topOf(changes, group).map((change, i) => {
 		const sent = change.deep ? deepBodyOf(data, changes, change) : bodyOf(changes, change);
-		const path = change.kind !== "create" ? entityPath(data, change.set, change.key)
+		const path = change.kind === "activate" ? `${entityPath(data, change.set, change.key)}/${change.action}`
+			: change.kind !== "create" ? entityPath(data, change.set, change.key)
 			: change.parent ? `${entityPath(data, change.parent.set, change.parent.key)}/${change.parent.nav}` : change.set;
-		const headers = [`Accept: ${Accept}`, ...change.etag ? [`If-Match: ${change.etag}`] : [],
+		const etag = change.kind === "activate" ? "*" : change.etag; // a draft is one person's
+		const headers = [`Accept: ${Accept}`, ...etag ? [`If-Match: ${etag}`] : [],
 			...change.kind === "delete" ? [] : [`Content-Type: ${contentType}`]];
 		return [`--${set}`, "Content-Type: application/http", "Content-Transfer-Encoding: binary", `Content-ID: ${i + 1}`, "",
 			`${methods[change.kind]} ${path} HTTP/1.1`, ...headers, "",
@@ -169,6 +178,14 @@ function accept(data, changes, group, answers) {
 	const take = (change, raw) => {
 		if (change.kind === "delete") {
 			data.remove(change.set, change.key);
+			return;
+		}
+		if (change.kind === "activate") {
+			applySaved(data, change.set, change.key);
+			if (!raw) return;
+			const row = rowOf(data, change.set, raw), key = data.keyOf(change.set, row);
+			const known = data.get(change.set, key);
+			data.put(change.set, key, { links: {}, from: ["sync"], ...known, row: { ...known?.row, ...row } });
 			return;
 		}
 		const known = data.get(change.set, change.key);
@@ -234,7 +251,8 @@ async function arrived(server, data, changes, group) {
 		}
 		const row = await current(server, data, change);
 		rows.push(row);
-		const done = change.kind === "delete" ? !row
+		// a draft that is gone was saved: until then nobody else can take it away
+		const done = change.kind === "delete" || change.kind === "activate" ? !row
 			: !!row && (change.kind === "create" || Object.entries(change.body).every(([f, v]) => equal(row[f], v)));
 		answer ??= done;
 	}

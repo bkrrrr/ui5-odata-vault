@@ -192,8 +192,11 @@ An app that edits with drafts calls the same actions as before. Without the serv
 
 As long as there is a draft on the device, the app works with the stored data, as it does while changes wait.
 
-Not yet: saving a draft that was started on the server, and services with a discard action of their own (RAP). Both
-get an error offline.
+**A draft that was started on the server** can be finished offline if it is on the device (see `Drafts` above): its
+changes are sent first, then it is saved there. If one of them is not taken, or the service refuses to save, it stays a draft.
+Until it is sent, the record cannot be edited again.
+
+Not yet: services with a discard action of their own (RAP). They get an error offline.
 
 ### Where the data is
 

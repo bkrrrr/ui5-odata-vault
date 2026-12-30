@@ -98,6 +98,17 @@ test("items: made in a stored order, in a new one, and all at once", async ({ ba
 	expect(await items(other, deep.ID)).toEqual(["Nut", "Bolt"]);
 });
 
+test("an order changed and given a new item: its other items stay", async ({ baseURL }) => {
+	const { vault, send, other, offline, online } = await openOrders(baseURL);
+	offline();
+	await send("PATCH", `Orders(${FOURTH})`, { title: "Changed" });
+	await send("POST", `Orders(${FOURTH})/items`, { product: "Screw" });
+	online();
+	expect(await vault.sync()).toEqual({ sent: 2, open: 0 });
+	const { body } = await other("GET", `Orders(${FOURTH})?$expand=items($orderby=position)`);
+	expect([body.title, body.items.map((i) => i.product).sort()]).toEqual(["Changed", ["Part 0", "Part 3", "Part 4", "Screw"]]);
+});
+
 test("deleting an order offline takes its items along", async ({ baseURL }) => {
 	const { vault, send, get, offline } = await openOrders(baseURL);
 	await vault.fetch("Items");

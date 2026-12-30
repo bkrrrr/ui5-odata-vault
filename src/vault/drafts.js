@@ -4,7 +4,7 @@
 // A draft's rows are changes of the kind "create" with the state "draft": write() changes them like other new rows.
 
 import { isDraftSet } from "../record/metadata.js";
-import { checkFree, create, insert, isTemporary, removeRow, updateRow } from "./changes.js";
+import { checkFree, checkNoDraft, create, insert, isTemporary, removeRow, updateRow } from "./changes.js";
 import { ODataError, unsupported } from "./errors.js";
 
 /** @typedef {import("./changes.js").Change} Change */
@@ -54,8 +54,9 @@ export function edit(data, base, changes, set, row, keeps = true) {
 		throw refused("The server has not given this new record its key yet. Sync first, then edit it.");
 	}
 	checkFree(changes.find(set, data.keyOf(set, row)));
-	const key = keyAs(data, set, row, false), old = changes.find(set, key);
+	const key = keyAs(data, set, row, false), last = changes.find(set, key), old = last?.state === "draft" ? last : null;
 	if (old && keeps) throw refused("A draft for this record exists already on this device");
+	if (!old) checkNoDraft(data, changes, set, row);
 	if (old) changes.remove(changes.list.filter((c) => c.group === old.group));
 	else if (data.get(set, key) || row.HasDraftEntity) {
 		throw new ODataError(409, "A draft for this record exists already on the server");
@@ -90,7 +91,6 @@ export function edit(data, base, changes, set, row, keeps = true) {
  */
 export function activate(data, base, changes, set, row, group) {
 	const root = changes.find(set, data.keyOf(set, row));
-	if (root?.state !== "draft") throw unsupported("saving a draft that was started on the server");
 	const rows = changes.list.filter((c) => c.group === root.group);
 	const key = keyAs(data, set, row, true);
 	if (!root.origin) {
@@ -140,9 +140,56 @@ export function activate(data, base, changes, set, row, group) {
 	return { key, isNew: false };
 }
 
+/** A record's row and those of its items: [set, key][] */
+function rowsOf(data, set, row) {
+	return [[set, data.keyOf(set, row)], ...partsOf(data, set).flatMap((nav) => data.related(set, row, nav)
+		.flatMap((part) => rowsOf(data, data.navigation(set, nav).set, part)))];
+}
+
+/**
+ * Save, for a draft that is on the server: the service's action goes there after the draft's other changes.
+ * @param {string} action  its name in the app's request
+ * @returns {{ key: string, isNew: boolean }}
+ */
+export function saveOnServer(data, base, changes, set, row, action) {
+	const key = data.keyOf(set, row), stored = base.get(set, key);
+	if (!stored) throw unsupported("saving this draft"); // made on the device, but not as a draft
+	const rows = new Map([...rowsOf(base, set, stored.row), ...rowsOf(data, set, row)].map((r) => [r.join("|"), r]));
+	const refused = changes.saving(set, key);
+	if (refused) changes.remove([refused]);
+	insert(changes, { group: -changes.nextId, // no other change may join it
+		kind: "activate", set, key, body: {}, action, rows: [...rows.values()], state: "pending" });
+	return { key: savedKey(data, { set, key }), isNew: !row.HasActiveEntity };
+}
+
+/** What saving a draft does to the stored rows: they take the place of the saved ones */
+export function applySaved(data, set, key) {
+	const draft = data.get(set, key);
+	if (!draft) return;
+	const saved = savedKey(data, { set, key }), known = data.get(set, saved);
+	const links = {}, parts = partsOf(data, set).map((nav) => ({ nav, set: data.navigation(set, nav).set }));
+	for (const [nav, keys] of Object.entries(draft.links)) {
+		if (nav !== "SiblingEntity" && nav !== "DraftAdministrativeData") links[nav] = keys;
+	}
+	for (const { nav, set: target } of parts) {
+		const keys = data.related(set, draft.row, nav).map((row) => data.keyOf(target, row));
+		const kept = new Set(keys.map((k) => savedKey(data, { set: target, key: k })));
+		for (const old of known ? data.related(set, known.row, nav) : []) {
+			for (const [s, k] of kept.has(data.keyOf(target, old)) ? [] : rowsOf(data, target, old)) data.remove(s, k);
+		}
+		for (const k of keys) applySaved(data, target, k);
+		links[nav] = [...kept];
+	}
+	const row = { ...draft.row, IsActiveEntity: true, HasActiveEntity: false, HasDraftEntity: false };
+	delete row["@odata.etag"];
+	if (known?.row["@odata.etag"]) row["@odata.etag"] = known.row["@odata.etag"];
+	data.remove(set, key);
+	data.put(set, saved, { row, links, from: known?.from ?? draft.from });
+}
+
 /** The key of the saved row for a draft's key */
-function savedKey(data, { set, key }) {
-	const values = JSON.parse(key);
-	values[data.info(set).keys.indexOf("IsActiveEntity")] = true;
+export function savedKey(data, { set, key }) {
+	const values = JSON.parse(key), at = data.info(set).keys.indexOf("IsActiveEntity");
+	if (at >= 0) values[at] = true;
 	return JSON.stringify(values);
 }
