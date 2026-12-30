@@ -26,15 +26,21 @@ const partsOf = (data, set) => data.info(set).cascade.filter((nav) => {
 });
 
 /**
+ * Whether drafts can be made on the device: the server must take the saved record directly. CAP does; services with a
+ * discard action of their own (RAP) may want each step of the draft.
+ */
+export const canDraft = ({ draft }) => !!draft?.activate && !draft.discard;
+
+/**
  * What a request to an action of the draft wants: "Orders(...)/Service.draftEdit".
- * @returns {{ set: string, does: "edit" | "activate" | "prepare" | "discard" } | null}
+ * @returns {{ set: string, does: string } | null}
  */
 export function draftAction(data, steps) {
 	const [first, action] = steps, info = data.meta.sets[first?.name];
 	if (steps.length !== 2 || !first.key || !info?.draft || !action.name.includes(".")) return null;
 	const name = action.name.slice(action.name.lastIndexOf(".") + 1);
 	const does = Object.keys(info.draft).find((k) => info.draft[k] === name);
-	return does ? { set: first.name, does: /** @type {any} */ (does) } : null;
+	return does ? { set: first.name, does } : null;
 }
 
 /**

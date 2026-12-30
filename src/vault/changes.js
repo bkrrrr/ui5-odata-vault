@@ -2,7 +2,7 @@
 // them that is sent later. What the server sent stays as it is; the changes are laid over it.
 
 import { isDraftSet, isInside } from "../record/metadata.js";
-import { activate, draftAction, edit } from "./drafts.js";
+import { activate, canDraft, draftAction, edit } from "./drafts.js";
 import { answer, entityAnswer, locate, parseUrl } from "./engine.js";
 import { ODataError, notStored, unsupported } from "./errors.js";
 
@@ -211,8 +211,9 @@ export function write(base, changes, { method, url, body }, group, anySet) {
 	return answer(204, null);
 }
 
-/** Edit, save, check or discard a draft */
+/** Edit, save or check a draft. To discard it is a DELETE */
 function draft(base, changes, data, { set, does, path, step, options, given }, group) {
+	if (!canDraft(data.info(set))) throw unsupported(`"${path}": drafts of this service`);
 	const row = /** @type {Record<string, any>} */ (locate(data, [step], path).rows?.[0]);
 	if (does === "edit") {
 		const key = edit(data, base, changes, set, row, given.PreserveChanges), view = changes.over(base);
@@ -224,9 +225,7 @@ function draft(base, changes, data, { set, does, path, step, options, given }, g
 		return rowAnswer(view, set, view.get(set, key).row, options, isNew ? 201 : 200);
 	}
 	if (changes.find(set, data.keyOf(set, row))?.state !== "draft") throw unsupported(`"${path}" of a draft on the server`);
-	if (does === "prepare") return rowAnswer(data, set, row, options, 200); // only the server can check it: when it is sent
-	removeRow(data, base, changes, set, data.keyOf(set, row), group);
-	return answer(204, null);
+	return rowAnswer(data, set, row, options, 200); // only the server can check it: when it is sent
 }
 
 /** A row that was just made, with an $expand as far as the rows are on the device */
@@ -317,7 +316,7 @@ export function create(data, changes, set, given, group, parent) {
 		if (parent || actions) row.IsActiveEntity ??= parent?.row.IsActiveEntity ?? false;
 		Object.assign(row, { HasActiveEntity: false, HasDraftEntity: false });
 		if (!parent && row.IsActiveEntity === false) {
-			if (!actions?.activate) throw unsupported(`a new draft of ${set}`);
+			if (!canDraft(data.info(set))) throw unsupported(`a new draft of ${set}`);
 			state = "draft";
 			group = -changes.nextId; // no other change may join it
 		}

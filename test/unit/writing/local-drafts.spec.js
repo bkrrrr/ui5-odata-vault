@@ -264,3 +264,20 @@ test("a changeset with a draft and another change: the other one is sent", async
 	expect((await other("GET", order(true, guid(1, 5)))).body.title).toBe("sent");
 	expect((await get(DRAFT)).body.title).toBe("draft");
 });
+
+test("a service that has its own way to discard a draft (RAP) gets an error, not a draft it may refuse", async ({ baseURL }) => {
+	const { vault, scope, send, act, online, load } = await open(baseURL);
+	const { network } = scope;
+	scope.network = async (input, init) => {
+		const response = await network(input, init);
+		if (!String(input).endsWith("$metadata")) return response;
+		const edit = "<PropertyValue Property=\"EditAction\"";
+		const discard = "<PropertyValue Property=\"DiscardAction\" String=\"ns.Discard\"/>";
+		return new Response((await response.text()).replace(edit, `${discard}${edit}`));
+	};
+	await load();
+	online(false);
+	expect((await act(SAVED, "draftEdit")).status).toBe(501);
+	expect((await send("POST", "Orders", { title: "New" })).status).toBe(501);
+	expect(vault.state).toMatchObject({ drafts: 0, pending: 0 });
+});
