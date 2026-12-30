@@ -3,7 +3,8 @@
 // also replaces both; its objects cannot be changed or extended, so ours holds one instead).
 
 /**
- * @typedef {{ method: string, url: string, headers: Record<string, string>, body: any }} HttpRequest
+ * @typedef {{ method: string, url: string, headers: Record<string, string>, body: any }} HttpRequest  body: text, or
+ *   a file as the app sends it
  * @typedef {{ status: number, headers: Record<string, string>, body: any }} HttpAnswer  body: text, or a file's bytes
  *
  * @callback Handler  decides about one request
@@ -194,7 +195,9 @@ export function wrapHttp(scope, { handles, handle }) {
 		if (!handles(url)) return nativeFetch.call(scope, input, init);
 		const request = new Request(isRequest ? input : url, init);
 		const { method, headers } = request;
-		const body = method === "GET" || method === "HEAD" ? null : await request.clone().text();
+		// an uploaded file is no text, whatever its type is
+		const body = method === "GET" || method === "HEAD" ? null
+			: await (method === "PUT" ? request.clone().blob() : request.clone().text());
 		let real = null, seen = null;
 		const network = async () => {
 			try {

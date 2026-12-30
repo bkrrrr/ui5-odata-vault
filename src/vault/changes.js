@@ -3,6 +3,7 @@
 
 import { isDraftSet, isInside } from "../record/metadata.js";
 import { activate, applySaved, canDraft, draftAction, edit, saveOnServer } from "./drafts.js";
+import { toBase64 } from "./media.js";
 import { answer, entityAnswer, locate, parseUrl } from "./engine.js";
 import { ODataError, notStored, unsupported } from "./errors.js";
 
@@ -10,8 +11,8 @@ import { ODataError, notStored, unsupported } from "./errors.js";
  * @typedef {object} Change
  * @property {number} id  their order
  * @property {number} group  changes with the same number are sent together: all of them or none
- * @property {"create" | "update" | "delete" | "activate"} kind  activate: saves a draft that is on the server, by the
- *   draft's key
+ * @property {"create" | "update" | "delete" | "activate" | "upload"} kind  activate: saves a draft that is on
+ *   the server, by the draft's key; upload: an image or file of a row
  * @property {string} set
  * @property {string} key  the row's key, as Data has it
  * @property {Record<string, any>} body  what is sent: the fields the app set
@@ -19,6 +20,8 @@ import { ODataError, notStored, unsupported } from "./errors.js";
  * @property {{ set: string, key: string, nav: string }} [parent]  the row in whose list it was made; the others have it
  *   if they came with a draft
  * @property {boolean} [deep]  the change of a record that is sent as one, with the changes of its items
+ * @property {string} [field]  upload: where it belongs
+ * @property {import("./media.js").Medium | null} [medium]  upload: null removes it
  * @property {string} [action]  activate: the service's action
  * @property {[string, string][]} [rows]  activate: the draft's rows, as [set, key]
  * @property {Origin} [origin]  of a draft's row: the saved one it was copied from
@@ -60,7 +63,8 @@ export class Changes {
 	}
 
 	copy() {
-		return new Changes(structuredClone(this.list));
+		// files are big, and an upload is never changed inside
+		return new Changes(this.list.map((c) => (c.kind === "upload" ? { ...c } : structuredClone(c))));
 	}
 
 	get nextId() {
@@ -69,7 +73,13 @@ export class Changes {
 
 	/** The latest change of a row: a discarded draft may be followed by a new one with the same key */
 	find(set, key) {
-		return this.list.filter((c) => c.set === set && c.key === key && c.kind !== "activate").at(-1) ?? null;
+		return this.list.filter((c) => c.set === set && c.key === key
+			&& c.kind !== "activate" && c.kind !== "upload").at(-1) ?? null;
+	}
+
+	/** The images and files of a row that are not sent yet */
+	uploads(set, key) {
+		return this.list.filter((c) => c.kind === "upload" && c.set === set && c.key === key);
 	}
 
 	/** The change that saves a draft on the server @param {string} key  the draft's */
@@ -118,6 +128,11 @@ export class Changes {
 				continue;
 			}
 			const stored = data.get(c.set, c.key) ?? c.before;
+			if (c.kind === "upload") {
+				const row = { ...stored.row, ...fileFields(data, c.set, c.field, c.medium) };
+				data.put(c.set, c.key, { ...stored, row });
+				continue;
+			}
 			if (c.kind === "update") {
 				const row = { ...stored.row, ...c.body };
 				data.put(c.set, c.key, { ...stored, row, links: data.linksAfter(c.set, stored, row) });
@@ -130,6 +145,12 @@ export class Changes {
 		}
 		return data;
 	}
+}
+
+/** What an upload changes in its row: the server also keeps the content type, where the service has a field for it */
+export function fileFields(data, set, field, medium) {
+	const typeField = data.info(set).mediaTypes[field];
+	return { [field]: medium, ...medium && typeField ? { [typeField]: medium.type } : {} };
 }
 
 /** The rows that belong to a new one. Its items follow; for others, a draft has those of its saved row */
@@ -174,7 +195,7 @@ function fieldsOf(data, set, body) {
 		if (name in navigation) {
 			if (!Array.isArray(value)) throw unsupported(`creating ${set}/${name} together with ${set}`);
 			nested[name] = value;
-		} else if (properties[name] === "Edm.Stream" && value !== null) throw unsupported(`uploading ${set}/${name}`);
+		} else if (properties[name] === "Edm.Stream" && typeof value === "string") throw unsupported(`uploading ${set}/${name}`);
 		else if (name in properties) fields[name] = value;
 		else if (name.includes("@odata.bind")) throw unsupported(name);
 		else if (!name.includes("@")) throw new ODataError(400, `${set} has no property "${name}"`);
@@ -186,12 +207,13 @@ function fieldsOf(data, set, body) {
  * Does one POST, PATCH or DELETE of the app on the local data.
  * @param {import("./Data.js").Data} base  what the server sent
  * @param {Changes} changes  gets the change
- * @param {{ method: string, url: string, body: string | null }} request  url: relative to the service root
+ * @param {{ method: string, url: string, headers?: Record<string, string>, body?: any }} request  url: relative to the
+ *   service root; body: text, or bytes of a PUT
  * @param {number} group
  * @param {boolean} anySet  also create in entity sets that were never fetched
  * @returns {import("./engine.js").Answer}
  */
-export function write(base, changes, { method, url, body }, group, anySet) {
+export function write(base, changes, { method, url, headers, body }, group, anySet) {
 	const data = changes.over(base);
 	const { path, steps, options } = parseUrl(url);
 	const action = method === "POST" ? draftAction(data, steps) : null;
@@ -199,7 +221,17 @@ export function write(base, changes, { method, url, body }, group, anySet) {
 		return draft(base, changes, data, { ...action, path, step: steps[0], options, given: JSON.parse(body || "{}") }, group);
 	}
 	const { set, rows, single, parent, rest } = locate(data, steps, path);
-	if (rest.length) throw unsupported(`${method} ${path}`);
+	const [end] = rest, isFile = end && data.info(set).properties[end.name] === "Edm.Stream";
+	if (isFile && single && (method === "PUT" || method === "DELETE")) {
+		if (!rows.length) throw new ODataError(404, `"${path}" does not exist`);
+		const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body ?? new Uint8Array();
+		const type = headers?.["content-type"] || "application/octet-stream";
+		checkNoDraft(data, changes, set, rows[0]);
+		upload(data, base, changes, set, data.keyOf(set, rows[0]), end.name,
+			method === "PUT" ? { type, data: toBase64(bytes) } : null);
+		return answer(204, null);
+	}
+	if (rest.length || method === "PUT") throw unsupported(`${method} ${path}`);
 	const given = body ? JSON.parse(body) : {};
 
 	if (method === "POST") {
@@ -227,6 +259,29 @@ export function write(base, changes, { method, url, body }, group, anySet) {
 	if (method !== "DELETE") throw unsupported(`${method} ${path}`);
 	removeRow(data, base, changes, set, key, group);
 	return answer(204, null);
+}
+
+/**
+ * An image or file for a row, or none. In a draft on the device it is saved with the draft, else it is sent on its own.
+ * @param {{ etag?: string, before?: import("./Data.js").StoredRow }} [based]  the version it is based on, if
+ *   that is not the stored one
+ */
+export function upload(data, base, changes, set, key, field, medium, based = {}) {
+	const known = changes.find(set, key);
+	if (known?.state === "draft") {
+		updateRow(base, changes, set, key, fileFields(data, set, field, medium), known.group);
+		return;
+	}
+	checkFree(known);
+	const last = changes.uploads(set, key).find((c) => c.field === field);
+	checkFree(last ?? null);
+	if (last) {
+		Object.assign(last, { medium, state: last.state === "rejected" ? "pending" : last.state });
+		return;
+	}
+	const before = based.before ?? base.get(set, key) ?? undefined;
+	insert(changes, { group: -changes.nextId, kind: "upload", set, key, field, medium, body: {},
+		etag: based.etag ?? before?.row["@odata.etag"], before, state: "pending" });
 }
 
 /** Edit, save or check a draft. To discard it is a DELETE */
@@ -271,6 +326,11 @@ export function checkFree(change) {
 	throw finalError("The connection broke while this was being sent. Sync first, then change it.");
 }
 
+/** The same for all changes of a row: an upload gives it a new version too */
+export function checkRowFree(changes, set, key) {
+	for (const change of [changes.find(set, key), ...changes.uploads(set, key)]) checkFree(change);
+}
+
 /** A saved record that has a draft on the device is only changed through that */
 export function checkNoDraft(data, changes, set, row) {
 	if (!isDraftSet(data.info(set)) || !row.IsActiveEntity) return;
@@ -295,7 +355,8 @@ export function insert(changes, change) {
  */
 export function updateRow(base, changes, set, key, fields, group, based = {}) {
 	const known = changes.find(set, key);
-	checkFree(known);
+	checkRowFree(changes, set, key);
+	changes.remove(changes.uploads(set, key).filter((c) => c.field in fields)); // the file is another one now
 	if (!known) {
 		const before = based.before ?? base.get(set, key);
 		return insert(changes, { group, kind: "update", set, key, body: fields, etag: based.etag ?? before.row["@odata.etag"],
@@ -314,10 +375,11 @@ export function updateRow(base, changes, set, key, fields, group, based = {}) {
 /** Deletes a row and what is inside it: a new one is just forgotten */
 export function removeRow(data, base, changes, set, key, group, based = {}) {
 	const known = changes.find(set, key);
-	checkFree(known);
+	checkRowFree(changes, set, key);
 	if (known && known.state !== "draft") changes.join(known.group, group);
 	const before = based.before ?? base.get(set, key) ?? known?.before;
-	const gone = withChildren(data, set, key).map(([s, k]) => changes.find(s, k)).filter(Boolean);
+	const gone = withChildren(data, set, key)
+		.flatMap(([s, k]) => [changes.find(s, k), ...changes.uploads(s, k)]).filter(Boolean);
 	const inside = known ? changes.inside(known) : [];
 	const saving = changes.saving(set, key);
 	changes.remove([...known ? [known] : [], ...saving ? [saving] : [], ...gone, ...inside]);

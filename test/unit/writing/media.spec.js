@@ -137,7 +137,7 @@ test("a refused file does not stop the rest; a broken connection does", async ({
 	expect((await file(`${SECOND}/image`)).status).toBe(200); // what was there stays
 });
 
-test("new records have no image; an upload offline is refused; an image can be removed", async ({ baseURL }) => {
+test("new records have no image; an image in base64 is refused; an image can be removed", async ({ baseURL }) => {
 	const { vault, scope, send, file, online } = await open(baseURL);
 	await vault.fetch("Products", { media: ["image"] });
 	online(false);
@@ -146,7 +146,6 @@ test("new records have no image; an upload offline is refused; an image can be r
 	expect((await file(`Products(${body.ID})/image`)).status).toBe(204);
 	expect((await send("POST", "Products", { name: "x", image: "AAAA" })).status).toBe(501);
 	const url = new URL(`${PICTURES}${FIRST}/image`, baseURL).href;
-	expect((await scope.fetch(url, { method: "PUT", body: new Uint8Array([1, 200]) })).status).toBe(501);
 	expect((await send("PATCH", FIRST, { image: null })).status).toBe(200);
 	expect((await file(`${FIRST}/image`)).status).toBe(204);
 	online(true);

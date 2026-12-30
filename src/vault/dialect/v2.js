@@ -223,6 +223,7 @@ export function v2(outer, root) {
 			const { path: inner, set, property } = path(url.slice(0, at));
 			const options = outer.sets[set] ? query(url.slice(at + 1), set) : "";
 			const real = (headers["x-http-method"] ?? method).toUpperCase();
+			if (real === "PUT") throw unsupported(`PUT ${inner}`);
 			return {
 				method: real === "MERGE" ? "PATCH" : real, url: options ? `${inner}?${options}` : inner, headers, set, property,
 				body: body && outer.sets[set] ? JSON.stringify(given(set, JSON.parse(body))) : body

@@ -4,8 +4,9 @@
 // A draft's rows are changes of the kind "create" with the state "draft": write() changes them like other new rows.
 
 import { isDraftSet } from "../record/metadata.js";
-import { checkFree, checkNoDraft, create, insert, isTemporary, removeRow, updateRow } from "./changes.js";
+import { checkNoDraft, checkRowFree, create, fileFields, insert, isTemporary, removeRow, updateRow, upload } from "./changes.js";
 import { ODataError, unsupported } from "./errors.js";
+import { filesOf } from "./media.js";
 
 /** @typedef {import("./changes.js").Change} Change */
 
@@ -53,7 +54,7 @@ export function edit(data, base, changes, set, row, keeps = true) {
 	if (data.info(set).keys.some((k) => isTemporary(row[k]))) {
 		throw refused("The server has not given this new record its key yet. Sync first, then edit it.");
 	}
-	checkFree(changes.find(set, data.keyOf(set, row)));
+	checkRowFree(changes, set, data.keyOf(set, row));
 	const key = keyAs(data, set, row, false), last = changes.find(set, key), old = last?.state === "draft" ? last : null;
 	if (old && keeps) throw refused("A draft for this record exists already on this device");
 	if (!old) checkNoDraft(data, changes, set, row);
@@ -64,13 +65,14 @@ export function edit(data, base, changes, set, row, keeps = true) {
 	const group = -changes.nextId; // no other change may join it
 	const copy = (from, saved, parent) => {
 		const savedKey = data.keyOf(from, saved), own = keyAs(data, from, saved, false);
-		const draft = { ...saved, IsActiveEntity: false, HasActiveEntity: true, HasDraftEntity: false };
+		const files = Object.fromEntries(filesOf(data.info(from)).map((f) => [f, data.medium(from, saved, f)]));
+		const draft = { ...saved, ...files, IsActiveEntity: false, HasActiveEntity: true, HasDraftEntity: false };
 		delete draft["@odata.etag"];
 		if ("DraftMessages" in data.info(from).properties) draft.DraftMessages = [];
 		const before = base.get(from, savedKey) ?? undefined, children = [];
 		insert(changes, {
 			group, kind: "create", set: from, key: own, body: {}, row: draft, state: "draft", ...parent && { parent },
-			origin: { row: saved, links: data.get(from, savedKey).links, etag: before?.row["@odata.etag"], before, children }
+			origin: { row: { ...saved, ...files }, links: data.get(from, savedKey).links, etag: before?.row["@odata.etag"], before, children }
 		});
 		for (const nav of partsOf(data, from)) {
 			const target = data.navigation(from, nav).set;
@@ -93,7 +95,15 @@ export function activate(data, base, changes, set, row, group) {
 	const root = changes.find(set, data.keyOf(set, row));
 	const rows = changes.list.filter((c) => c.group === root.group);
 	const key = keyAs(data, set, row, true);
+	/** The record's own files are sent after it: in one request with it they would soon be too big */
+	const takeFiles = (fields) => filesOf(data.info(set)).filter((f) => f in fields).map((field) => {
+		const medium = fields[field];
+		for (const f of Object.keys(fileFields(data, set, field, medium))) delete fields[f];
+		return { field, medium };
+	});
 	if (!root.origin) {
+		const files = takeFiles(root.body);
+		for (const { field } of files) root.row[field] = null;
 		for (const c of rows) {
 			c.row = { ...c.row, IsActiveEntity: true, HasActiveEntity: false, HasDraftEntity: false };
 			c.body = { ...c.body, IsActiveEntity: true };
@@ -101,6 +111,7 @@ export function activate(data, base, changes, set, row, group) {
 			if (c.parent) c.parent = { ...c.parent, key: savedKey(data, c.parent) };
 			Object.assign(c, { state: "pending", group });
 		}
+		for (const { field, medium } of files) if (medium) upload(data, base, changes, set, key, field, medium);
 		return { key, isNew: true };
 	}
 	changes.remove(rows);
@@ -114,7 +125,10 @@ export function activate(data, base, changes, set, row, group) {
 	/** @returns {boolean}  whether anything in it is different */
 	const save = (c, parent) => {
 		const { origin } = c, own = keyAs(data, c.set, c.row, true), parts = partsIn(c);
-		const fields = Object.fromEntries(Object.entries(c.body).filter(([f, v]) => text(v) !== text(origin.row[f])));
+		const fields = Object.fromEntries(Object.entries(c.body).filter(([f, v]) => (
+			// a file that is not on the device is not the same as none
+			(origin.row[f] === undefined && data.info(c.set).properties[f] === "Edm.Stream") || text(v) !== text(origin.row[f]))));
+		const files = parent ? [] : takeFiles(fields);
 		let isChanged = Object.keys(fields).length > 0;
 		for (const part of parts.filter((p) => p.origin)) {
 			isChanged = save(part, { set: c.set, key: own, nav: part.parent.nav }) || isChanged;
@@ -134,6 +148,7 @@ export function activate(data, base, changes, set, row, group) {
 			const change = updateRow(base, changes, c.set, own, fields, group, { ...origin, parent });
 			if (!parent && change.kind === "update") change.deep = true;
 		}
+		for (const { field, medium } of files) upload(data, base, changes, c.set, own, field, medium, origin);
 		return isChanged;
 	};
 	save(root, null);
@@ -183,6 +198,8 @@ export function applySaved(data, set, key) {
 	const row = { ...draft.row, IsActiveEntity: true, HasActiveEntity: false, HasDraftEntity: false };
 	delete row["@odata.etag"];
 	if (known?.row["@odata.etag"]) row["@odata.etag"] = known.row["@odata.etag"];
+	for (const field of filesOf(data.info(set))) row[field] = data.medium(set, draft.row, field);
+	data.media.delete(`${set}|${saved}`);
 	data.remove(set, key);
 	data.put(set, saved, { row, links, from: known?.from ?? draft.from });
 }

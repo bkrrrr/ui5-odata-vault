@@ -22,6 +22,17 @@ export function toBase64(bytes) {
 	return btoa(text);
 }
 
+/**
+ * A request's body: what is no text as its bytes.
+ * @param {any} body
+ * @returns {Promise<string | null | Uint8Array>}
+ */
+export async function bodyOf(body) {
+	if (body == null || typeof body === "string") return body ?? null;
+	if (ArrayBuffer.isView(body)) return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+	return new Uint8Array(await new Response(body).arrayBuffer());
+}
+
 /** @param {string} text */
 export const fromBase64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 
@@ -34,6 +45,12 @@ export const linkOf = ({ type, data }) => `data:${type.replace(/\s/g, "")};base6
 /** Whether an $expand has a path of navigations @param {string | undefined} text @param {string[]} path */
 const isExpanded = (text, path) => !path.length
 	|| parseExpand(text).some((item) => item.name === path[0] && isExpanded(item.options.$expand, path.slice(1)));
+
+/** The fields of a set that hold images or files */
+export const filesOf = ({ properties }) => Object.keys(properties).filter((f) => properties[f] === "Edm.Stream");
+
+/** A file for people: "image/png, 12 KB" @param {Medium} medium */
+export const describe = ({ type, data }) => `${type.split(";")[0]}, ${Math.ceil(data.length * 0.75 / 1024)} KB`;
 
 /**
  * Which files a fetch wants: "image", or "items/photo" of the rows in its $expand.
