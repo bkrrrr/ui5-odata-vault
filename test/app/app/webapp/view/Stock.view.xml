@@ -15,7 +15,7 @@
 			</columns>
 			<items>
 				<ColumnListItem>
-					<Image src="{stock>image}" alt="{stock>product}" width="2rem"/>
+					<Image src="{stock>image}" alt="{stock>product}" decorative="false" width="2rem"/>
 					<Text text="{stock>product}"/>
 					<Text text="{stock>amount}"/>
 				</ColumnListItem>

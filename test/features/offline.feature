@@ -57,8 +57,8 @@ Feature: Offline data
 		Then I should see rows at the "table"
 			| $row | Product |
 			| 1    | Part 0  |
-		And the image "Part 0" is loaded
-		And the image "Part 2" is loaded
+		And the image in the row "Part 0" is loaded
+		And the image in the row "Part 2" is loaded
 
 	Scenario: Changes made offline are sent by themselves
 		Given the device goes offline

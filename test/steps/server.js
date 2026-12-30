@@ -34,8 +34,8 @@ Then("the server has no order {int}", async ({ request }, number) => {
 	expect(await order(request, number)).toBeUndefined();
 });
 
-Then("the image {string} is loaded", async ({ page }, name) => {
-	const image = page.getByRole("img", { name, exact: true });
+Then("the image in the row {string} is loaded", async ({ page }, name) => {
+	const image = page.getByRole("row", { name }).getByRole("img");
 	await expect(image).toBeVisible();
 	await image.evaluate((img) => img.decode()); // fails for a broken one
 });

@@ -178,7 +178,8 @@ test("XMLHttpRequest gets the file as it asks for it", async ({ page, baseURL })
 		const blob = await get("blob"), buffer = await get("arraybuffer");
 		const sum = (bytes) => bytes.reduce((a, b) => a + b, 0);
 		await vault.stop();
-		return [blob.type, blob.size, sum(new Uint8Array(await blob.arrayBuffer())), buffer.byteLength, sum(new Uint8Array(buffer))];
+		const fromBlob = new Uint8Array(await blob.arrayBuffer()), fromBuffer = new Uint8Array(buffer);
+		return [blob.type, blob.size, sum(fromBlob), buffer.byteLength, sum(fromBuffer)];
 	}, `${baseURL}${PICTURES}${FIRST}/image`);
 	expect(seen).toEqual(["image/png", 257, 32641, 257, 32641]);
 });

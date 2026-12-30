@@ -802,7 +802,7 @@ export class Vault {
 		const same = (key, value) => {
 			const old = service.saved.get(key);
 			return old !== undefined && (old === value || (value.stored && old.stored === value.stored)
-				|| (value.media && isSameMedia(old.media, value.media)));
+				|| (key.startsWith("media|") && isSameMedia(old.media, value.media)));
 		};
 		await (await this.#store).write([...entries].filter(([key, value]) => !same(key, value)),
 			[...service.saved.keys()].filter((key) => !entries.has(key)));
