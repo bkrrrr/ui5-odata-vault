@@ -60,6 +60,36 @@ Feature: Offline data
 		And the image in the row "Part 0" is loaded
 		And the image in the row "Part 2" is loaded
 
+	Scenario Outline: Change an image: <where>
+		Given the device goes <where>
+		When I press "Stock" at the "navigation"
+		And I will choose a black image
+		And I press the 1. button in the row "Part 0"
+		And the device is online again
+		Then I should not see "not sent" at the "navigation"
+		And the server has a black image for "Part 0"
+		And no errors occurred
+
+		Examples:
+			| where   |
+			| offline |
+			| online  |
+
+	Scenario: An image that waits to be sent
+		Given the device goes offline
+		When I press "Stock" at the "navigation"
+		And I will choose a black image
+		And I press the 1. button in the row "Part 2"
+		Then I should see "1 not sent" at the "navigation"
+		And the image in the row "Part 2" is black
+		When I press "Offline Data" at the "navigation"
+		And I press the tab "Changes"
+		And I press the row "File Changed"
+		Then I should see "File Changed"
+		And I should see rows at the "table"
+			| Field | My Value            |
+			| Image | image/svg+xml, 1 KB |
+
 	Scenario: Changes made offline are sent by themselves
 		Given the device goes offline
 		When I press "Orders" at the "navigation"

@@ -83,8 +83,8 @@ export class Data {
 	 * @returns {import("./media.js").Medium | null | undefined}  null: it has none; undefined: not on the device
 	 */
 	medium(set, row, field) {
-		// the server leaves the field out; null is a new row's, or it was removed on the device
-		if (row[field] === null) return null;
+		// the server leaves the field out: it is only there if it was changed on the device
+		if (row[field] !== undefined) return row[field];
 		return this.media.get(`${set}|${this.keyOf(set, row)}`)?.fields[field];
 	}
 
@@ -113,7 +113,7 @@ export class Data {
 	linksAfter(set, { row: before, links }, after) {
 		const { properties, navigation, joins } = this.info(set);
 		const text = (row, field) => JSON.stringify(row[field] ?? null);
-		if (Object.keys(properties).every((f) => text(before, f) === text(after, f))) return links;
+		if (Object.keys(properties).every((f) => properties[f] === "Edm.Stream" || text(before, f) === text(after, f))) return links;
 		return Object.fromEntries(Object.entries(links).map(([nav, keys]) => {
 			const stays = joins[nav] || nav === "SiblingEntity" || nav === "DraftAdministrativeData"
 				|| (navigation[nav]?.set && isInside(this.meta.sets, set, nav));

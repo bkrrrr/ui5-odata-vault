@@ -17,6 +17,7 @@ import { all, childrenOf, parseXml } from "./xml.js";
  * @property {string[]} cascade  navigations whose rows are deleted with the row (a composition's items)
  * @property {Record<string, string> | null} draft  the actions for its drafts, their names without the namespace:
  *   edit, activate, prepare, discard (Common.DraftRoot); null: it has none
+ * @property {Record<string, string>} mediaTypes  an image's or file's field → the field with its content type
  * @property {string[]} personal  fields that hold personal data (annotations, sap:semantics)
  *
  * @typedef {object} ServiceMetadata
@@ -45,6 +46,10 @@ export function isInside(sets, name, nav) {
 /** Whether an element itself carries Core.Computed */
 const isComputed = (element) => childrenOf(element, "Annotation")
 	.some((a) => /\.Computed$/.test(a.attrs.Term ?? "") && a.attrs.Bool !== "false");
+
+/** The field that holds the content type of a file (Core.MediaType) */
+const mediaTypeIn = (element) => childrenOf(element, "Annotation")
+	.find((a) => /\.MediaType$/.test(a.attrs.Term ?? ""))?.attrs.Path;
 
 const DRAFT_ACTIONS = { EditAction: "edit", ActivationAction: "activate", PreparationAction: "prepare",
 	DiscardAction: "discard" };
@@ -105,6 +110,7 @@ export function parseMetadata(xml) {
 				computed: childrenOf(t, "Property").filter((p) => isComputed(p) || p.attrs.creatable === "false").map((p) => p.attrs.Name),
 				labels: Object.fromEntries(childrenOf(t, "Property")
 					.map((p) => [p.attrs.Name, p.attrs.label ?? labelIn(p)]).filter(([, l]) => l)),
+				mediaTypes: Object.fromEntries(childrenOf(t, "Property").map((p) => [p.attrs.Name, mediaTypeIn(p)]).filter(([, f]) => f)),
 				base: t.attrs.BaseType && qualify(t.attrs.BaseType)
 			});
 		}
@@ -125,6 +131,8 @@ export function parseMetadata(xml) {
 	for (const block of all(root, "Annotations")) {
 		const [target, prop] = (block.attrs.Target ?? "").split("/");
 		if (prop && isComputed(block)) types.get(qualify(target))?.computed.push(prop);
+		const mediaType = mediaTypeIn(block);
+		if (prop && mediaType && types.has(qualify(target))) types.get(qualify(target)).mediaTypes[prop] = mediaType;
 		const label = labelIn(block);
 		if (prop && label && types.has(qualify(target))) types.get(qualify(target)).labels[prop] = label;
 		if (!prop || !childrenOf(block, "Annotation").some((a) => PERSONAL_TERMS.test(qualify(a.attrs.Term ?? "")))) continue;
@@ -138,6 +146,7 @@ export function parseMetadata(xml) {
 			keys: t.keys ?? base?.keys ?? [],
 			properties: { ...base?.properties, ...t.properties },
 			labels: { ...base?.labels, ...t.labels },
+			mediaTypes: { ...base?.mediaTypes, ...t.mediaTypes },
 			computed: [...base?.computed ?? [], ...t.computed],
 			personal: [...new Set([...(base?.personal ?? []), ...t.personal])],
 			nav: [...(base?.nav ?? []), ...t.nav]
@@ -154,7 +163,7 @@ export function parseMetadata(xml) {
 			bindings.set(s.attrs.Name, Object.fromEntries(childrenOf(s, "NavigationPropertyBinding").map((b) =>
 				[b.attrs.Path, b.attrs.Target.split("/").at(-1)])));
 			sets[s.attrs.Name] = {
-				type, keys: [], properties: {}, navigation: {}, joins: {}, labels: {}, personal: [],
+				type, keys: [], properties: {}, navigation: {}, joins: {}, labels: {}, mediaTypes: {}, personal: [],
 				computed: [], cascade: [], draft: draftActions(s)
 			};
 			setOfType[type] ??= s.attrs.Name;
@@ -170,6 +179,7 @@ export function parseMetadata(xml) {
 		set.properties = t.properties;
 		set.personal = t.personal;
 		set.labels = t.labels;
+		set.mediaTypes = t.mediaTypes;
 		set.computed = t.computed;
 		set.cascade = t.nav.filter((n) => n.cascade).map((n) => n.name);
 		for (const nav of t.nav) {

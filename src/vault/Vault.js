@@ -16,7 +16,7 @@ import { v2 } from "./dialect/v2.js";
 import { v4 } from "./dialect/v4.js";
 import { ODataError, notStored, unsupported } from "./errors.js";
 import { wrapHttp } from "./http.js";
-import { each, mediaFields, toBase64 } from "./media.js";
+import { bodyOf, describe, each, mediaFields, toBase64 } from "./media.js";
 import { parseExpand } from "./options.js";
 import { entityPath, sendChanges } from "./sync.js";
 
@@ -83,7 +83,8 @@ const REACH_TIMEOUT = 5000;
  * @property {string} set
  * @property {string} key
  * @property {string} title  its first text, to recognize it by
- * @property {"create" | "update" | "delete" | "activate"} kind  activate: a draft on the server is saved
+ * @property {"create" | "update" | "delete" | "activate" | "upload"} kind  activate: a draft on the server is saved;
+ *   upload: an image or file
  * @property {string} state  pending, or: conflict (changed on the server too), rejected (the server said no),
  *   unclear (the connection broke, it may have arrived)
  * @property {string} message
@@ -103,6 +104,8 @@ function checkExpand(text) {
 /** Files are big: they are only written again when they were loaded again */
 const isSameMedia = (a, b) => a.etag === b.etag && Object.keys(a.fields).length === Object.keys(b.fields).length
 	&& Object.keys(a.fields).every((f) => a.fields[f] === b.fields[f]);
+/** @param {import("./changes.js").Change} a @param {import("./changes.js").Change} b */
+const isSameUpload = (a, b) => a.kind === "upload" && Object.keys({ ...a, ...b }).every((f) => a[f] === b[f]);
 
 export class Vault {
 	/** @type {Service[]} */
@@ -259,8 +262,10 @@ export class Vault {
 	}
 
 	/** @type {import("./http.js").Handler} */
-	async #handle(request, network) {
+	async #handle({ ...request }, network) {
 		await this.#ready;
+		if (request.body instanceof Blob && request.body.type) request.headers = { "content-type": request.body.type, ...request.headers };
+		request.body = await bodyOf(request.body);
 		const service = this.#serviceOf(request.url);
 		const send = async () => {
 			const result = await network();
@@ -501,7 +506,10 @@ export class Vault {
 			for (const service of this.#services.filter((s) => s.changes.list.some((c) => c.state !== "draft"))) {
 				// copies: the app reads on while they are worked on
 				const work = { data: service.data.copy(), changes: service.changes.copy() };
-				const server = { send: (path, options) => this.#request(service, path, options) };
+				const server = {
+					send: (path, options) => this.#request(service, path, options),
+					file: (path) => this.#loadFile(service, `${service.root}${path}`)
+				};
 				const save = async () => {
 					await this.#save(service, { data: work.data.copy(), changes: work.changes.copy() });
 					this.#notify();
@@ -548,7 +556,7 @@ export class Vault {
 			if (choice === "server") {
 				// without it, the draft is not what the person saved: it stays a draft
 				const saves = changes.list.filter((c) => c.rows?.some(([s, k]) => s === set && k === key));
-				changes.remove([change, ...changes.inside(change), ...saves]);
+				changes.remove([change, ...change.kind === "upload" ? [] : changes.inside(change), ...saves]);
 			} else if (state === "conflict") {
 				if (!server) throw new ODataError(409, "It was deleted on the server: only dropping the change is possible");
 				Object.assign(change, { state: "pending", etag: server["@odata.etag"], message: undefined });
@@ -572,7 +580,7 @@ export class Vault {
 	 * One request of the vault's own to a service, with the security token if it changes something.
 	 * @param {Service} service
 	 * @param {string} path
-	 * @param {{ method?: string, headers?: Record<string, string>, body?: string }} [options]
+	 * @param {{ method?: string, headers?: Record<string, string>, body?: string | Uint8Array<ArrayBuffer> }} [options]
 	 */
 	async #request(service, path, { method = "GET", headers = {}, body } = {}, again = true) {
 		const token = method !== "GET" && service.token ? { "X-CSRF-Token": service.token } : {};
@@ -641,7 +649,7 @@ export class Vault {
 	 * A request to the server, past the wrap.
 	 * @param {{ data: Data | null }} service
 	 * @param {string} url
-	 * @param {{ method?: string, headers?: Record<string, string>, body?: string }} [options]
+	 * @param {{ method?: string, headers?: Record<string, string>, body?: string | Uint8Array<ArrayBuffer> }} [options]
 	 */
 	async #raw({ data }, url, { headers = {}, ...options } = {}) {
 		let response;
@@ -807,7 +815,8 @@ export class Vault {
 		const same = (key, value) => {
 			const old = service.saved.get(key);
 			return old !== undefined && (old === value || (value.stored && old.stored === value.stored)
-				|| (key.startsWith("media|") && isSameMedia(old.media, value.media)));
+				|| (key.startsWith("media|") && isSameMedia(old.media, value.media))
+				|| (key.startsWith("change|") && isSameUpload(old, value)));
 		};
 		await (await this.#store).write([...entries].filter(([key, value]) => !same(key, value)),
 			[...service.saved.keys()].filter((key) => !entries.has(key)));
@@ -872,8 +881,10 @@ export class Vault {
 			&& !keys.includes(p) && !computed.includes(p));
 		const shown = JSON.parse(key).join(", ");
 		const theirs = server === undefined ? before?.row : server;
-		const fields = Object.entries(body).map(([name, mine]) => ({
-			name, label: labels[name] ?? name, mine, server: theirs?.[name] ?? null
+		const changed = kind === "upload" ? { [change.field]: change.medium } : body;
+		const shownAs = (name, value) => (value && properties[name] === "Edm.Stream" ? describe(value) : value);
+		const fields = Object.entries(changed).map(([name, mine]) => ({
+			name, label: labels[name] ?? name, mine: shownAs(name, mine), server: shownAs(name, theirs?.[name]) ?? null
 		}));
 		return { id: `${root}|${id}`, service: root, set, key: shown, title: text ? row[text] : shown, kind, message,
 			fields, deleted: server === null, state: state === "sending" ? "pending" : state };

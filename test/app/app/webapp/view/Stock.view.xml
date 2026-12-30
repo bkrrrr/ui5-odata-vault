@@ -1,4 +1,5 @@
-<mvc:View xmlns="sap.m" xmlns:mvc="sap.ui.core.mvc" displayBlock="true">
+<mvc:View xmlns="sap.m" xmlns:mvc="sap.ui.core.mvc" xmlns:u="sap.ui.unified"
+	controllerName="shop.orders.controller.Stock" displayBlock="true">
 	<Page showHeader="false">
 		<Table id="stock" class="sapUiResponsiveMargin" width="auto" items="{
 				path: 'stock>/Stock', filters: { path: 'warehouse', operator: 'EQ', value1: 'A' }, sorter: { path: 'product' }
@@ -12,12 +13,16 @@
 				<Column width="4rem"><Text text="{i18n>image}"/></Column>
 				<Column><Text text="{i18n>product}"/></Column>
 				<Column hAlign="End"><Text text="{i18n>amount}"/></Column>
+				<Column width="4rem" hAlign="End"/>
 			</columns>
 			<items>
 				<ColumnListItem>
 					<Image src="{stock>image}" alt="{stock>product}" decorative="false" width="2rem"/>
 					<Text text="{stock>product}"/>
 					<Text text="{stock>amount}"/>
+					<u:FileUploader buttonOnly="true" iconOnly="true" icon="sap-icon://camera" tooltip="{i18n>changeImage}" mimeType="image/svg+xml"
+						uploadUrl="{= '/odata/v4/stock/Stock(\'' + encodeURIComponent(${stock>product}) + '\')/image' }" httpRequestMethod="Put"
+						sendXHR="true" useMultipart="false" uploadOnChange="true" uploadComplete=".onUploaded"/>
 				</ColumnListItem>
 			</items>
 		</Table>

@@ -13,8 +13,8 @@ const port = process.env.PORT ?? 8766;
 const { DELETE, INSERT, SELECT } = cds.ql;
 
 const fill = async () => {
-	const { Orders, Items } = cds.entities("DraftService");
-	for (const drafts of [Orders.drafts, Items.drafts, "DRAFT.DraftAdministrativeData"]) await cds.run(DELETE.from(drafts));
+	const { Orders, Items, Products, Parts } = cds.entities("DraftService");
+	for (const drafts of [...[Orders, Items, Products, Parts].map((e) => e.drafts), "DRAFT.DraftAdministrativeData"]) await cds.run(DELETE.from(drafts));
 	for (const [entity, rows] of Object.entries(data)) {
 		await cds.run(DELETE.from(entity));
 		await cds.run(INSERT.into(entity).entries(rows));

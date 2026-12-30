@@ -2,18 +2,23 @@
 // marked before it goes out, and if the answer gets lost, the server is asked whether it arrived.
 
 import { httpMessage, parseMultipart } from "../record/batch.js";
-import { isTemporary } from "./changes.js";
+import { fileFields, isTemporary } from "./changes.js";
 import { applySaved } from "./drafts.js";
+import { filesOf, fromBase64 } from "./media.js";
 import { ODataError } from "./errors.js";
 
 const messageOf = (json) => json?.error?.message?.value ?? json?.error?.message;
 /** The server or the way to it has a problem, not the change: try again later */
 const LATER = new Set([401, 408, 429, 502, 503, 504]);
+/** A $batch as a whole was refused because of what is in it: wrong, or too big */
+const OF_CHANGE = new Set([400, 413]);
 
 /**
  * @typedef {object} Server  how sync talks to one service
- * @property {(path: string, options?: { method?: string, headers?: Record<string, string>, body?: string }) =>
+ * @property {(path: string, options?: { method?: string, headers?: Record<string, string>,
+ *   body?: string | Uint8Array<ArrayBuffer> }) =>
  *   Promise<{ status: number, headers: Headers, text: string }>} send  throws when it cannot be reached
+ * @property {(path: string) => Promise<import("./media.js").Medium | null | undefined>} file  what is there of a file
  *
  * @typedef {import("./changes.js").Change} Change
  */
@@ -42,13 +47,19 @@ function rowOf(data, set, row) {
 	return Object.fromEntries(Object.entries(row).filter(([f]) => f in properties || f === "@odata.etag"));
 }
 
+/** An item's files go with it, in base64: some servers take them only through the record */
+function inline(data, set, body) {
+	for (const field of filesOf(data.info(set))) if (body[field]) body[field] = body[field].data;
+	return body;
+}
+
 /** What a change sends: a new row takes its own new rows along */
-function bodyOf(changes, change) {
-	const body = { ...change.body };
+function bodyOf(data, changes, change) {
+	const body = inline(data, change.set, { ...change.body });
 	if (change.kind !== "create") return body; // a list in it would replace the server's: its new rows go on their own
 	for (const child of changes.list.filter((c) => c.kind === "create" && c.parent?.set === change.set
 		&& c.parent.key === change.key)) {
-		(body[child.parent.nav] ??= []).push(bodyOf(changes, child));
+		(body[child.parent.nav] ??= []).push(bodyOf(data, changes, child));
 	}
 	return body;
 }
@@ -69,7 +80,8 @@ const topOf = (changes, group) => group.filter((c) => !isInRecord(changes, c));
 function deepBodyOf(data, changes, change) {
 	const view = changes.over(data);
 	const body = (c) => {
-		const { navigation, keys, properties, computed } = data.info(c.set), result = { ...c.body };
+		const { navigation, keys, properties, computed } = data.info(c.set);
+		const result = inline(data, c.set, { ...c.body });
 		const parts = changes.list.filter((p) => p.parent?.set === c.set && p.parent.key === c.key);
 		for (const nav of new Set(parts.map((p) => p.parent.nav))) {
 			const { set } = navigation[nav];
@@ -82,7 +94,7 @@ function deepBodyOf(data, changes, change) {
 		// deleted on the server meanwhile, and the person wants it: all of it
 		const known = Object.entries(c.before.row).filter(([f]) => f in properties && !computed.includes(f)
 			&& !keys.includes(f) && !NOT_SENT.has(f));
-		return { ...Object.fromEntries(known), ...result };
+		return { ...inline(data, c.set, Object.fromEntries(known)), ...result };
 	};
 	return body(change);
 }
@@ -96,6 +108,11 @@ function waitsFor(data, changes, group) {
 			const isOfDraft = (c) => change.rows.some(([set, key]) => c.set === set && c.key === key);
 			return changes.list.filter((c) => c !== change && isOfDraft(c));
 		}
+		// the row itself has to be there, and an upload gives it a new ETag
+		if (change.kind === "upload") {
+			const known = changes.find(change.set, change.key);
+			return known ? [known] : [];
+		}
 		const { navigation, joins } = data.info(change.set);
 		const row = { ...change.before?.row, ...change.row, ...change.body };
 		return Object.entries(joins).filter(([nav]) => !navigation[nav].many).flatMap(([nav, join]) => {
@@ -108,7 +125,8 @@ function waitsFor(data, changes, group) {
 }
 
 /** Whether a field holds a key only this device knows: the server must never get it */
-const refersToTemporary = (data, change) => Object.entries(data.info(change.set).joins)
+const refersToTemporary = (data, change) => (change.kind === "upload" && JSON.parse(change.key).some(isTemporary))
+	|| Object.entries(data.info(change.set).joins)
 	.filter(([nav]) => !data.info(change.set).navigation[nav].many)
 	.some(([, join]) => join.some(([own]) => change.body[own] != null && isTemporary(change.body[own])));
 
@@ -117,7 +135,7 @@ function batchOf(data, changes, group) {
 	const methods = { create: "POST", update: updateMethod, delete: "DELETE", activate: "POST" };
 	const boundary = `sync_${group[0].id}`, set = `changes_${group[0].id}`;
 	const parts = topOf(changes, group).map((change, i) => {
-		const sent = change.deep ? deepBodyOf(data, changes, change) : bodyOf(changes, change);
+		const sent = change.deep ? deepBodyOf(data, changes, change) : bodyOf(data, changes, change);
 		const path = change.kind === "activate" ? `${entityPath(data, change.set, change.key)}/${change.action}`
 			: change.kind !== "create" ? entityPath(data, change.set, change.key)
 			: change.parent ? `${entityPath(data, change.parent.set, change.parent.key)}/${change.parent.nav}` : change.set;
@@ -160,6 +178,7 @@ function rename(data, changes, set, key, row) {
 	const old = Object.fromEntries(data.info(set).keys.map((k, i) => [k, JSON.parse(key)[i]]));
 	for (const change of changes.list) {
 		if (change.parent?.set === set && change.parent.key === key) change.parent.key = next;
+		if (change.kind === "upload" && change.set === set && change.key === key) change.key = next;
 		const { navigation, joins } = data.info(change.set);
 		for (const [nav, join] of Object.entries(joins)) {
 			if (navigation[nav].many || navigation[nav].set !== set) continue;
@@ -169,6 +188,15 @@ function rename(data, changes, set, key, row) {
 				}
 			}
 		}
+	}
+}
+
+/** A row's files and a draft of it go on: this is now the version they are based on */
+function rebase(data, changes, set, key) {
+	const before = data.get(set, key), etag = before.row["@odata.etag"];
+	for (const upload of changes.uploads(set, key)) Object.assign(upload, { etag, before });
+	for (const { origin, set: own } of changes.list) {
+		if (origin && own === set && data.keyOf(set, origin.row) === key) Object.assign(origin, { etag, before });
 	}
 }
 
@@ -208,14 +236,10 @@ function accept(data, changes, group, answers) {
 		if (change.kind === "create") rename(data, changes, change.set, change.key, row);
 		const from = known?.from ?? ["sync"], merged = { ...known?.row, ...row };
 		const links = known ? data.linksAfter(change.set, known, merged) : {};
+		for (const f of filesOf(data.info(change.set))) if (f in change.body) merged[f] = change.body[f];
 		const key = data.keyOf(change.set, row), stored = { row: merged, links, from };
 		data.put(change.set, key, stored);
-		// a draft of it goes on: this is now the version it is based on
-		for (const { origin, set } of changes.list) {
-			if (origin && set === change.set && data.keyOf(set, origin.row) === key) {
-				Object.assign(origin, { etag: row["@odata.etag"], before: stored });
-			}
-		}
+		rebase(data, changes, change.set, key);
 	};
 	top.forEach((change, i) => take(change, answers[i]));
 	for (const root of top.filter((c) => c.deep)) for (const change of changes.inside(root)) take(change, null);
@@ -232,6 +256,22 @@ async function current(server, data, change) {
 
 const equal = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b)
 	|| (a != null && b != null && String(a) === String(b));
+
+const filePath = (data, change, field = change.field) => `${entityPath(data, change.set, change.key)}/${field}`;
+
+/** Whether the server's row has all that was changed */
+async function hasAll(server, data, change, row) {
+	const files = filesOf(data.info(change.set)).filter((f) => f in change.body);
+	if (!Object.entries(change.body).every(([f, v]) => files.includes(f) || equal(row[f], v))) return false;
+	for (const f of files) if (!await isFile(server, filePath(data, change, f), change.body[f])) return false;
+	return true;
+}
+
+/** Whether the server has this file, or none for null */
+async function isFile(server, path, medium) {
+	const there = await server.file(path);
+	return there !== undefined && there?.data === medium?.data;
+}
 
 /**
  * A group whose answer got lost: did it arrive? One change that can tell is enough, since a group is done as a whole.
@@ -251,9 +291,13 @@ async function arrived(server, data, changes, group) {
 		}
 		const row = await current(server, data, change);
 		rows.push(row);
+		if (change.kind === "upload") {
+			answer = !!row && await isFile(server, filePath(data, change), change.medium);
+			continue;
+		}
 		// a draft that is gone was saved: until then nobody else can take it away
 		const done = change.kind === "delete" || change.kind === "activate" ? !row
-			: !!row && (change.kind === "create" || Object.entries(change.body).every(([f, v]) => equal(row[f], v)));
+			: !!row && (change.kind === "create" || await hasAll(server, data, change, row));
 		answer ??= done;
 	}
 	return { arrived: answer, answers: rows };
@@ -279,6 +323,30 @@ async function judge(server, data, group, error) {
 	} else {
 		for (const change of group) Object.assign(change, { state: "rejected", message: error.message });
 	}
+}
+
+/** Sends an image or file, or removes it: a request of its own, since a $batch only takes text */
+async function sendFile(server, data, change) {
+	const { medium } = change;
+	// the version is not known after some answers; without one, a server with ETags refuses
+	change.etag ??= (await current(server, data, change))?.["@odata.etag"];
+	const { status, headers, text } = await server.send(filePath(data, change), {
+		method: medium ? "PUT" : "DELETE", ...medium && { body: fromBase64(medium.data) },
+		headers: { ...medium && { "Content-Type": medium.type }, ...change.etag && { "If-Match": change.etag } }
+	});
+	if (status >= 300) return { error: { status, message: messageOf(parse(text)) ?? `HTTP ${status}` } };
+	return { etag: headers.get("ETag") ?? (await current(server, data, change))?.["@odata.etag"] };
+}
+
+/** The server has a file now, and its row another version */
+function acceptFile(data, changes, change, etag) {
+	const { set, key, field, medium } = change, known = data.get(set, key);
+	changes.remove([change]);
+	if (!known) return;
+	const row = { ...known.row, ...fileFields(data, set, field, medium), "@odata.etag": etag };
+	if (!etag) delete row["@odata.etag"];
+	data.put(set, key, { ...known, row });
+	rebase(data, changes, set, key);
 }
 
 /**
@@ -312,7 +380,8 @@ export async function sendChanges({ data, changes }, server, save) {
 			}
 			if (before.arrived) {
 				sent += next.length;
-				accept(data, changes, next, before.answers);
+				if (next[0].kind === "upload") acceptFile(data, changes, next[0], before.answers[0]?.["@odata.etag"]);
+				else accept(data, changes, next, before.answers);
 				await save();
 				continue;
 			}
@@ -328,9 +397,10 @@ export async function sendChanges({ data, changes }, server, save) {
 			delete change.message;
 		}
 		await save();
-		const response = await server.send("$batch", { method: "POST", ...batchOf(data, changes, next) });
-		const { error, answers } = answersOf(response);
-		if (error && (LATER.has(error.status) || (response.status >= 300 && response.status !== 400))) {
+		const [first] = next, isUpload = first.kind === "upload";
+		const response = isUpload ? null : await server.send("$batch", { method: "POST", ...batchOf(data, changes, next) });
+		const { error, answers, etag } = response ? answersOf(response) : await sendFile(server, data, first);
+		if (error && (LATER.has(error.status) || (response?.status >= 300 && !OF_CHANGE.has(response.status)))) {
 			// refused before it was looked at
 			if (error.status === 401 || error.status === 403) for (const change of next) change.state = "pending";
 			await save();
@@ -339,6 +409,11 @@ export async function sendChanges({ data, changes }, server, save) {
 		if (error) await judge(server, data, next, error);
 		else {
 			sent += next.length;
+			if (isUpload) {
+				acceptFile(data, changes, first, etag);
+				await save();
+				continue;
+			}
 			const top = topOf(changes, next);
 			const rows = answers.map((a, i) => a.body?.trim() && data.dialect.row(top[i].set, parse(a.body)));
 			accept(data, changes, next, rows);

@@ -49,7 +49,8 @@ export function queryOne(data, set, row, options) {
 	if (wrong) throw new ODataError(400, `${set} has no property "${wrong}"`);
 	const all = selected.includes("*");
 	const fields = new Set([...keys, ...selected.map((s) => s.split("/")[0])]);
-	const out = Object.fromEntries(Object.entries(row).filter(([f]) => all || f.startsWith("@") || fields.has(f)));
+	const out = Object.fromEntries(Object.entries(row).filter(([f]) => (all || f.startsWith("@") || fields.has(f))
+		&& properties[f] !== "Edm.Stream"));
 	for (const name of Object.keys(properties)) {
 		if (properties[name] !== "Edm.Stream" || !(all || fields.has(name))) continue;
 		const medium = data.medium(set, row, name);
