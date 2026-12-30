@@ -91,8 +91,10 @@ export class Changes {
 				continue;
 			}
 			const stored = data.get(c.set, c.key) ?? c.before;
-			if (c.kind === "update") data.put(c.set, c.key, { ...stored, row: { ...stored.row, ...c.body } });
-			else for (const [set, key] of withChildren(data, c.set, c.key)) data.remove(set, key);
+			if (c.kind === "update") {
+				const row = { ...stored.row, ...c.body };
+				data.put(c.set, c.key, { ...stored, row, links: data.linksAfter(c.set, stored, row) });
+			} else for (const [set, key] of withChildren(data, c.set, c.key)) data.remove(set, key);
 		}
 		return data;
 	}

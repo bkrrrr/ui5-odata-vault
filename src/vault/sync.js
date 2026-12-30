@@ -59,8 +59,9 @@ const topOf = (changes, group) => group.filter((c) => !(c.kind === "create" && c
 function waitsFor(data, changes, group) {
 	return group.flatMap((change) => {
 		const { navigation, joins } = data.info(change.set);
+		const row = { ...change.before?.row, ...change.row, ...change.body };
 		return Object.entries(joins).filter(([nav]) => !navigation[nav].many).flatMap(([nav, join]) => {
-			const values = join.map(([own]) => change.body[own]);
+			const values = join.map(([own]) => row[own]);
 			const target = navigation[nav].set;
 			return changes.list.filter((c) => c.kind === "create" && c.set === target && !group.includes(c)
 				&& join.every(([, other], i) => values[i] != null && c.row[other] === values[i]));
@@ -143,7 +144,7 @@ function accept(data, changes, group, answers) {
 			if (known) {
 				const row = { ...known.row, ...change.body };
 				delete row["@odata.etag"];
-				data.put(change.set, change.key, { ...known, row });
+				data.put(change.set, change.key, { ...known, row, links: data.linksAfter(change.set, known, row) });
 			}
 			return;
 		}
@@ -156,8 +157,9 @@ function accept(data, changes, group, answers) {
 			if (same) take(child, same);
 		}
 		if (change.kind === "create") rename(data, changes, change.set, change.key, row);
-		const links = known?.links ?? {}, from = known?.from ?? ["sync"];
-		data.put(change.set, data.keyOf(change.set, row), { row: { ...known?.row, ...row }, links, from });
+		const from = known?.from ?? ["sync"], merged = { ...known?.row, ...row };
+		const links = known ? data.linksAfter(change.set, known, merged) : {};
+		data.put(change.set, data.keyOf(change.set, row), { row: merged, links, from });
 	};
 	top.forEach((change, i) => take(change, answers[i]));
 	changes.remove(group);

@@ -26,5 +26,7 @@ const items = orders.flatMap((order, i) => Array.from({ length: i % 4 }, (_, n) 
 
 const stock = Array.from({ length: 5 }, (_, i) => ({ product: `Part ${i}`, warehouse: "ABABA"[i], amount: i * 100 }));
 
-export default { "shop.Customers": customers, "shop.Stock": stock, "shop.Orders": orders, "shop.Items": items,
+const assortment = customers.flatMap(({ ID }) => [0, 1].map((n) => ({ customer: ID, product: `Part ${(ID + n) % 5}` })));
+
+export default { "shop.Assortment": assortment, "shop.Customers": customers, "shop.Stock": stock, "shop.Orders": orders, "shop.Items": items,
 	"shop.Notes": [{ ID: 1, text: "Hello" }] };
