@@ -30,6 +30,7 @@ const REACH_TIMEOUT = 5000;
  * @property {string} [expand]
  * @property {string} [declared]  the Keep it comes from, to notice when the app changes that
  * @property {string} fetchedAt  when, ISO
+ * @property {boolean} [drafts]  the server put drafts into the list without being asked for them
  *
  * @typedef {object} Keep  what the app wants to have offline: it is loaded by itself
  * @property {string} [service]  its address; needed if there are several
@@ -222,8 +223,9 @@ export class Vault {
 	#newData({ root }, metadata, definitions) {
 		const meta = parseMetadata(metadata);
 		const data = new Data(meta.version === "4.0" ? v4(meta) : v2(meta, root));
-		for (const { set, filter } of definitions.values()) {
+		for (const { set, filter, drafts } of definitions.values()) {
 			data.fetched.add(set);
+			if (drafts) data.listsDrafts.add(set);
 			if (!filter) data.complete.add(set);
 		}
 		return data;
@@ -518,7 +520,10 @@ export class Vault {
 			const { set, key, state, server } = change;
 			if (state === "conflict") {
 				const known = data.get(set, key);
-				if (server && known) data.put(set, key, { ...known, row: { ...known.row, ...server } });
+				if (server && known) {
+					const row = { ...known.row, ...server };
+					data.put(set, key, { ...known, row, links: data.linksAfter(set, known, row) });
+				}
 				if (!server) data.remove(set, key);
 			}
 			if (choice === "server") {
@@ -648,7 +653,8 @@ export class Vault {
 	 * All pages of a definition.
 	 * @returns {Promise<Map<string, Map<string, { row: object, links: Record<string, string[]> }>>>}  set → key → row
 	 */
-	async #load(service, /** @type {Definition} */ { set, filter, expand }) {
+	async #load(service, /** @type {Definition} */ definition) {
+		const { set, filter, expand } = definition;
 		const { root, data } = service, { dialect } = data;
 		const loaded = new Map();
 		const pages = async (owner, url) => {
@@ -684,7 +690,9 @@ export class Vault {
 		};
 		const query = Object.entries({ $filter: filter, $expand: expand }).filter(([, value]) => value)
 			.map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join("&");
-		for (const raw of await pages(set, `${root}${set}${query ? `?${query}` : ""}`)) await take(set, raw);
+		const list = await pages(set, `${root}${set}${query ? `?${query}` : ""}`);
+		definition.drafts = !/\bIsActiveEntity\b/.test(filter) && list.some((raw) => raw.IsActiveEntity === false);
+		for (const raw of list) await take(set, raw);
 		return loaded;
 	}
 

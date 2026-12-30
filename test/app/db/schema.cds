@@ -43,3 +43,9 @@ entity Notes {
   key ID   : Integer;
       text : String;
 }
+
+// what a customer may order
+entity Assortment {
+  key customer : Integer;
+  key product  : String;
+}

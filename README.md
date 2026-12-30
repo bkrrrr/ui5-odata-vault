@@ -158,6 +158,12 @@ const { sent, open } = await vault.sync();
 - `$filter` (comparisons, `and`, `or`, `not`, `in`, `any`, `all`, text and date functions, fields of other sets),
   `$orderby`, `$top`, `$skip`, `$count`, `$select`, `$expand`, `$search` (words and phrases), `$batch`
 - `POST`, `PATCH` (V2: `MERGE`), `DELETE`, new records with their items (deep create)
+- **Drafts** (CAP, RAP) can be read and changed: a draft and its saved record are kept apart, with their own items. Fetch them
+  by name: `{ name: "drafts", filter: "IsActiveEntity eq false", expand: "items" }`. Starting, saving and discarding a
+  draft are actions of the service and need the server
+- **What belongs to a changed record:** if the service does not say which fields connect two sets, only the server knows,
+  so after a change the app gets an error for that navigation until the next sync. For a choice that depends on a
+  field, like the products a customer may order, keep the whole set and filter it: `Assortment?$filter=customer eq 2`
 - Anything else, for example `$apply`, functions and actions, gets an error that names it, never a wrong result
 - Text is sorted by character code, as most databases do. A server with a language's own order sorts differently
 

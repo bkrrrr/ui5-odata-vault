@@ -68,7 +68,7 @@ export function locate(data, steps, path = "") {
 export function read(data, url) {
 	const { path, steps, options } = parseUrl(url);
 	const { set, rows, single, rest: [end], parent } = locate(data, steps, path);
-	const list = () => rows ?? (parent ? data.related(parent.set, parent.row, parent.nav) : data.list(set));
+	const list = () => rows ?? (parent ? data.related(parent.set, parent.row, parent.nav) : data.list(set, /\bIsActiveEntity\b/.test(options.$filter ?? "")));
 	if (end?.name === "$count") {
 		const { count } = queryList(data, set, list(), { ...options, $count: "true" });
 		return { status: 200, headers: { "OData-Version": "4.0", "Content-Type": "text/plain" }, body: String(count) };
@@ -103,9 +103,9 @@ export function keyRow(data, set, key) {
 }
 
 function entity(data, set, key) {
-	const wanted = data.keyOf(set, keyRow(data, set, key));
+	const fields = keyRow(data, set, key), wanted = data.keyOf(set, fields);
 	const found = data.get(set, wanted) ?? data.get(set, data.aliases.get(`${set}|${wanted}`));
 	if (found) return found.row;
 	const name = `${set}(${Object.values(key).join(",")})`;
-	throw data.complete.has(set) ? new ODataError(404, `${name} does not exist`) : notStored(name);
+	throw data.isComplete(set, fields.IsActiveEntity === false) ? new ODataError(404, `${name} does not exist`) : notStored(name);
 }

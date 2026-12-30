@@ -30,6 +30,16 @@ const PERSONAL_TERMS = /(?:^|\.)(?:PersonalData(?:\.v1)?\.(?:IsPotentiallyPerson
 const PERSONAL_SEMANTICS = new Set(["email", "tel", "givenname", "familyname", "middlename", "name", "nickname",
 	"honorific", "suffix", "street", "city", "zip", "country", "bday", "pobox", "org", "title"]);
 
+const DRAFT_KEY = "IsActiveEntity";
+/** Whether a set holds drafts next to the saved rows @param {EntitySetInfo} info */
+export const isDraftSet = (info) => info.keys.includes(DRAFT_KEY);
+
+/** Whether a navigation stays in the same document: from an order to its items, or back */
+export function isInside(sets, name, nav) {
+	const { navigation, cascade } = sets[name], target = sets[navigation[nav].set];
+	return cascade.includes(nav) || !!target?.cascade.some((n) => target.navigation[n].set === name);
+}
+
 /** Whether an element itself carries Core.Computed */
 const isComputed = (element) => childrenOf(element, "Annotation")
 	.some((a) => /\.Computed$/.test(a.attrs.Term ?? "") && a.attrs.Bool !== "false");
@@ -168,6 +178,16 @@ export function parseMetadata(xml) {
 					set.joins[nav.name] = own.fields.map((field, i) => [field, other.fields[i]]);
 				}
 			}
+		}
+	}
+	// drafts: an order and its draft differ only in IsActiveEntity, which no constraint mentions
+	for (const [name, set] of Object.entries(sets)) {
+		for (const [nav, join] of Object.entries(set.joins)) {
+			const target = sets[set.navigation[nav].set];
+			if (!target || !isDraftSet(set) || !isDraftSet(target) || join.some(([own]) => own === DRAFT_KEY)) continue;
+			// a draft's own rows are drafts; for a row outside of its document, only the server knows
+			if (isInside(sets, name, nav)) set.joins[nav] = [...join, [DRAFT_KEY, DRAFT_KEY]];
+			else delete set.joins[nav];
 		}
 	}
 	const actions = {};

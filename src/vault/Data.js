@@ -1,12 +1,14 @@
 // The stored rows of one service, in memory: entity set → key → row, and how the sets belong together.
 // A row that was read through an $expand is stored in its own set, once.
 
+import { isDraftSet, isInside } from "../record/metadata.js";
 import { ODataError, notStored, unsupported } from "./errors.js";
 
 /**
  * @typedef {object} StoredRow
  * @property {Record<string, any>} row  the entity's own fields, "@odata.etag" included
- * @property {Record<string, string[]>} links  navigation → keys of the rows an $expand returned for it
+ * @property {Record<string, string[] | null>} links  navigation → keys of the rows an $expand returned for it;
+ *   null: the row changed since, so they may be others now
  * @property {string[]} from  the fetches that returned it (their names)
  */
 
@@ -21,6 +23,8 @@ export class Data {
 		this.complete = new Set();
 		/** Entity sets a fetch asked for by name (not only through an $expand) */
 		this.fetched = new Set();
+		/** Entity sets whose plain list has drafts in it: some servers leave them out unless they are asked for */
+		this.listsDrafts = new Set();
 		this.indexes = new Map();
 		/** "set|key" as it was made on the device → the key the server gave: the app may still use the old one */
 		this.aliases = new Map();
@@ -32,6 +36,7 @@ export class Data {
 		for (const [set, rows] of this.sets) copy.sets.set(set, new Map(rows));
 		copy.complete = new Set(this.complete);
 		copy.fetched = new Set(this.fetched);
+		copy.listsDrafts = new Set(this.listsDrafts);
 		copy.aliases = this.aliases;
 		return copy;
 	}
@@ -63,11 +68,35 @@ export class Data {
 		return this.sets.get(set)?.get(key) ?? null;
 	}
 
-	/** All rows of a set, for a list: only of a set that was fetched */
-	list(set) {
-		this.info(set);
+	/** Whether a set's rows are all here, its drafts or the saved ones: what is not here does not exist */
+	isComplete(set, drafts = false) {
+		return this.complete.has(set) && (!drafts || !isDraftSet(this.info(set)) || this.listsDrafts.has(set));
+	}
+
+	/**
+	 * All rows of a set, for a list: only of a set that was fetched
+	 * @param {boolean} drafts  the request itself says whether it wants drafts
+	 */
+	list(set, drafts) {
+		const info = this.info(set);
 		if (!this.fetched.has(set)) throw notStored(`the list ${set}`);
-		return [...this.sets.get(set)?.values() ?? []].map((s) => s.row);
+		const rows = [...this.sets.get(set)?.values() ?? []].map((s) => s.row);
+		return drafts || !isDraftSet(info) || this.listsDrafts.has(set) ? rows : rows.filter((row) => row.IsActiveEntity);
+	}
+
+	/**
+	 * A row's links after it got other values. Which rows belong to it may depend on any of them, and where no
+	 * fields connect the sets, only the server knows how.
+	 */
+	linksAfter(set, { row: before, links }, after) {
+		const { properties, navigation, joins } = this.info(set);
+		const text = (row, field) => JSON.stringify(row[field] ?? null);
+		if (Object.keys(properties).every((f) => text(before, f) === text(after, f))) return links;
+		return Object.fromEntries(Object.entries(links).map(([nav, keys]) => {
+			const stays = joins[nav] || nav === "SiblingEntity" || nav === "DraftAdministrativeData"
+				|| (navigation[nav]?.set && isInside(this.meta.sets, set, nav));
+			return [nav, stays ? keys : null];
+		}));
 	}
 
 	/** @returns {{ set: string, many: boolean, join: [string, string][] | undefined }} */
@@ -89,11 +118,18 @@ export class Data {
 		if (nav.join) {
 			const values = nav.join.map(([own]) => row[own]);
 			if (values.some((v) => v == null)) return [];
-			const rows = this.#index(nav.set, nav.join.map(([, other]) => other)).get(JSON.stringify(values)) ?? [];
-			if (!links && !this.complete.has(nav.set) && (nav.many || !rows.length)) {
+			const found = this.#index(nav.set, nav.join.map(([, other]) => other)).get(JSON.stringify(values)) ?? [];
+			const toDrafts = isDraftSet(this.info(nav.set)), fromDrafts = isDraftSet(this.info(set));
+			// what has no drafts itself belongs to the saved rows
+			const rows = toDrafts && !fromDrafts ? found.filter((r) => r.IsActiveEntity) : found;
+			const complete = this.isComplete(nav.set, fromDrafts && row.IsActiveEntity === false);
+			if (!links && !complete && (nav.many || !rows.length)) {
 				throw notStored(`${set}/${name}. Fetch ${set} with $expand=${name}`);
 			}
 			return rows;
+		}
+		if (links === null) {
+			throw notStored(`${set}/${name} of a changed record. Only the server knows what belongs to it now`);
 		}
 		if (!links) throw notStored(`${set}/${name}. Fetch ${set} with $expand=${name}`);
 		return links.map((key) => this.get(nav.set, key)?.row).filter(Boolean);
