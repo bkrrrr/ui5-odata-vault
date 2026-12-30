@@ -82,13 +82,19 @@ function forwarding(Own) {
 	};
 }
 
-let starting = null;
+let starting = null, delay = 0;
+/** As in a busy page or a tab in the background: UI5's timers come late @param {number} ms */
+export const slowTimers = (ms) => {
+	delay = ms;
+};
 async function start() {
 	const src = new URL("sap-ui-core.js", `${pathToFileURL(resources).href}/`).href;
 	const { window } = new JSDOM(`<script id="sap-ui-bootstrap" src="${src}" data-sap-ui-async="true" data-sap-ui-log-level="FATAL"
 		data-sap-ui-compat-version="edge" data-sap-ui-resource-roots='{ "ui5.odata.vault": "${library}" }'></script>`,
 	{ url: src, runScripts: "dangerously", resources: "usable" });
 	await new Promise((resolve) => { window.addEventListener("load", resolve); });
+	const { setTimeout: later } = window;
+	window.setTimeout = (callback, ms = 0, ...args) => later.call(window, callback, ms + delay, ...args);
 	window.XMLHttpRequest = forwarding(window.XMLHttpRequest);
 	return new Promise((resolve, reject) => { window.sap.ui.require(["ui5/odata/vault/models"], resolve, reject); });
 }

@@ -9,6 +9,7 @@
 import { DataCollector } from "./collect.js";
 
 const TEXT = /json|xml|multipart|text/i;
+const MANIFEST = /\/manifest\.json(?:[?#]|$)/;
 
 export class ODataRecorder {
 	/** @param {import("@playwright/test").Page} page */
@@ -37,32 +38,31 @@ export class ODataRecorder {
 		while (this.pending.size) await Promise.all([...this.pending]);
 		for (const root of this.collector.missingMetadata()) {
 			const response = await this.page.request.get(`${root}$metadata`).catch(() => null);
-			if (response?.ok()) this.collector.exchange({ method: "GET", url: `${root}$metadata`, status: 200, response: await response.text() });
+			if (!response?.ok()) continue;
+			this.collector.exchange({ method: "GET", url: `${root}$metadata`, status: 200, response: await response.text() });
 		}
 		return this.collector.result();
 	}
 
 	async #take(request) {
-		const url = request.url();
-		const type = request.resourceType();
-		const manifest = /\/manifest\.json(?:[?#]|$)/.test(url);
-		if (!manifest && type !== "xhr" && type !== "fetch") return;
-		const response = await request.response();
-		if (!response) return;
-		const headers = await response.allHeaders();
-		const contentType = headers["content-type"] ?? "";
-		if (!TEXT.test(contentType) && response.status() !== 204) return;
-		const text = response.status() === 204 ? "" : await response.text();
-		if (manifest) {
-			try {
-				this.collector.manifest(url, JSON.parse(text));
-			} catch { /* not a manifest after all */ }
+		const url = request.url(), isManifest = MANIFEST.test(url);
+		if (!isManifest && !["xhr", "fetch"].includes(request.resourceType())) return;
+		const response = await request.response(), text = response && await textOf(response);
+		if (text === null) return;
+		if (isManifest) {
+			this.collector.manifest(url, JSON.parse(text));
 			return;
 		}
 		this.collector.exchange({
 			method: request.method(), url, status: response.status(),
 			requestType: (await request.allHeaders())["content-type"] ?? null, body: request.postData(),
-			responseType: contentType, response: text
+			responseType: (await response.allHeaders())["content-type"] ?? "", response: text
 		});
 	}
+}
+
+/** @returns {Promise<string | null>}  null: an image or the like */
+async function textOf(response) {
+	if (response.status() === 204) return "";
+	return TEXT.test((await response.allHeaders())["content-type"] ?? "") ? response.text() : null;
 }

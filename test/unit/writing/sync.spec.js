@@ -1,6 +1,7 @@
 // Changes made offline, and what becomes of them when they are sent to a real service.
 import { expect, test } from "@playwright/test";
 import { memoryStore } from "../../../src/vault/index.js";
+import { slowTimers } from "../ui5.js";
 import { ROOT, openVault } from "../vault.js";
 
 const guid = (kind, n) => `${String(kind).padStart(8, "0")}-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -134,6 +135,19 @@ test("a key the server gives replaces the made-up one, also where others refer t
 	expect((await other("GET", `Orders(${SECOND})`)).body.customer_ID).toBe(7);
 	// a page that still shows the made-up key
 	expect((await get(`Customers(${customer.ID})`)).body).toMatchObject({ ID: 7, name: "New customer" });
+});
+
+test("a page with late timers sends one new record after the other", async ({ baseURL }) => {
+	const { vault, send, offline, online } = await openOrders(baseURL);
+	offline();
+	for (const number of [2000, 2001, 2002]) await send("POST", "Orders", { number });
+	online();
+	slowTimers(100);
+	try {
+		expect(await vault.sync()).toEqual({ sent: 3, open: 0 });
+	} finally {
+		slowTimers(0);
+	}
 });
 
 test("a conflict waits for a decision, everything else is sent", async ({ baseURL }) => {

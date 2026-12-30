@@ -12,6 +12,10 @@ Offline data for UI5 apps, and a recorder for the OData data an app reads.
   OData V2 model, `draft/` one that edits with drafts.
   `srv/drafts.cds` has orders and products with drafts, for `drafts.spec.js`, `local-drafts.spec.js`, `server-drafts.spec.js` and
   `uploads.spec.js` in `test/unit/writing/`; `srv/pictures.cds` rows with images, for `media.spec.js` and `uploads.spec.js`.
+- `src/vault/`: `Vault.js` is the API and decides who answers a request; `Service.js` holds what is stored of one service;
+  `Remote.js` talks to the server and to UI5's models; `load.js` fetches; `LocalAnswer.js` answers from the stored rows with
+  `engine.js` (reading) and `write.js` (`rows.js`, `drafts.js`); `state.js` makes the model `vault`.
+- Stored rows never change offline. Changes are a list (`changes.js`), and `overlay.js` lays them over the rows: what the app sees.
 - `src/vault/sync/`: `send.js` takes the changes group by group, `requests.js` says what they are for UI5's models, `draft.js` sends
   saved drafts through the service's actions, `check.js` asks the server about conflicts and lost answers.
 - `src/vault/dialect/`: the stored rows and the engine are V4; `v2.js` translates requests, answers and changes.
@@ -31,6 +35,8 @@ Offline data for UI5 apps, and a recorder for the OData data an app reads.
   custom CSS. Library texts in English and German.
 - What a person does in the app is tested with features (`test/features/`) and the steps of `ui5-playwright-gherkin`. Own
   steps (`test/steps/`) only for the network, the server and the file to choose and what an image shows; no CSS selectors.
+- ESLint limits the size and complexity of functions: split them, no disable comments. Names explain the code; comments only for
+  the public API and for what a server or UI5 does unexpectedly.
 - `test/unit/traffic/`: real traffic of a test system with sample data.
 
 ```sh

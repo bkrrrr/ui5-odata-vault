@@ -4,6 +4,7 @@
 // ones there and missing fields are added; rows and fields the recording did not see stay.
 // No file system here: the caller reads the existing files and writes the result (Node, a Git host).
 
+import { actionsFile } from "./actionsFile.js";
 import { parseMetadata } from "./metadata.js";
 
 /**
@@ -15,10 +16,66 @@ import { parseMetadata } from "./metadata.js";
  * @property {string[]} kept  action files that exist already: never overwritten (they may be hand-written)
  */
 
-const KEY = (keys, row) => JSON.stringify(keys.map((k) => row[k]));
+const keyOf = (keys, row) => JSON.stringify(keys.map((k) => row[k]));
 const text = (rows) => `${JSON.stringify(rows, null, 4)}\n`;
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const join = (...parts) => parts.filter(Boolean).join("/").replace(/\/{2,}/g, "/");
+const folderOf = (path) => path.split("/").slice(0, -1).join("/");
+
+function rowsIn(content) {
+	try {
+		const rows = JSON.parse(content ?? "[]");
+		return Array.isArray(rows) ? rows : [];
+	} catch {
+		return [];
+	}
+}
+
+/** The files that are missing or have other content, spaces around it aside */
+const changedOf = (files, read) => Object.fromEntries(Object.entries(files)
+	.filter(([path, content]) => read(path)?.trim() !== content.trim()));
+
+function documentsOf({ metadata, annotations = {} }, metadataPath) {
+	const documents = Object.entries(annotations)
+		.map(([name, content]) => [join(folderOf(metadataPath), `${name}.xml`), content]);
+	return Object.fromEntries([...metadata ? [[metadataPath, metadata]] : [], ...documents]);
+}
+
+/** Recorded rows over those of a file @param {(key: string) => Set<string> | undefined} unsureOf */
+function mergeRows(existing, recorded, keys, unsureOf) {
+	const rows = new Map(existing.map((row) => [keyOf(keys, row), row]));
+	let added = 0, updated = 0;
+	for (const row of recorded) {
+		const key = keyOf(keys, row), old = rows.get(key), unsure = unsureOf(key);
+		const sure = Object.entries(row).filter(([field]) => !old || !unsure?.has(field) || !(field in old));
+		const next = { ...old, ...Object.fromEntries(sure) };
+		if (!old) added++;
+		else if (!same(next, old)) updated++;
+		rows.set(key, next);
+	}
+	return { rows: [...rows.values()], added, updated };
+}
+
+/** The entity sets' files that change, and what is new in them */
+function rowFiles({ metadata, afterChange = [], sets: recorded }, dataPath, read) {
+	const meta = metadata && parseMetadata(metadata), files = {}, sets = {};
+	// fields first read after the recording changed the entity: never over a value that is there
+	const late = new Map(afterChange.map(({ set, key, fields }) => [`${set} ${key}`, new Set(fields)]));
+	for (const [set, list] of Object.entries(recorded)) {
+		const path = join(dataPath, `${set}.json`), keys = meta?.sets[set]?.keys ?? [], old = read(path);
+		const { rows, added, updated } = mergeRows(rowsIn(old), list, keys, (key) => late.get(`${set} ${key}`));
+		if (added || updated || old == null) files[path] = text(rows);
+		sets[set] = { added, updated, total: rows.length };
+	}
+	return { files, sets };
+}
+
+/** What the actions did, for the mock server: <set>.js (bound) or EntityContainer.js */
+function actionFiles(actions, dataPath, esm) {
+	const useful = actions.filter(({ effects }) => Object.keys(effects).length);
+	const byFile = Map.groupBy(useful, ({ bound, set }) => join(dataPath, `${bound ? set : "EntityContainer"}.js`));
+	return Object.fromEntries([...byFile].map(([path, list]) => [path, actionsFile(list, esm)]));
+}
 
 /**
  * @param {import("./collect.js").RecordedService} service
@@ -30,111 +87,14 @@ const join = (...parts) => parts.filter(Boolean).join("/").replace(/\/{2,}/g, "/
  * @returns {MockFileChanges}
  */
 export function mockFiles(service, { metadataPath, dataPath, read = () => null, esm = false }) {
-	const files = {};
-	const sets = {};
-	const meta = service.metadata ? parseMetadata(service.metadata) : null;
-
-	const oldMetadata = read(metadataPath);
-	const metadataDiffers = !!service.metadata && oldMetadata != null
-		&& oldMetadata.trim() !== service.metadata.trim();
-	if (service.metadata && (oldMetadata == null || metadataDiffers)) files[metadataPath] = service.metadata;
-	const folder = metadataPath.split("/").slice(0, -1).join("/");
-	for (const [name, content] of Object.entries(service.annotations ?? {})) {
-		const path = join(folder, `${name}.xml`);
-		const old = read(path);
-		if (old == null || old.trim() !== content.trim()) files[path] = content;
-	}
-
-	// fields first read after the recording changed the entity: never over a value that is there
-	const late = new Map((service.afterChange ?? []).map((a) => [`${a.set} ${a.key}`, new Set(a.fields)]));
-	for (const [set, recorded] of Object.entries(service.sets)) {
-		const keys = meta?.sets[set]?.keys ?? [];
-		const path = join(dataPath, `${set}.json`);
-		let existing;
-		try {
-			existing = JSON.parse(read(path) ?? "[]");
-		} catch {
-			existing = [];
-		}
-		if (!Array.isArray(existing)) existing = [];
-		const byKey = new Map(existing.map((row) => [KEY(keys, row), row]));
-		let added = 0, updated = 0;
-		for (const row of recorded) {
-			const key = KEY(keys, row);
-			const old = byKey.get(key);
-			if (!old) {
-				byKey.set(key, row);
-				added++;
-				continue;
-			}
-			const unsure = late.get(`${set} ${key}`);
-			const sure = Object.entries(row).filter(([field]) => !(unsure?.has(field) && field in old));
-			const next = { ...old, ...Object.fromEntries(sure) };
-			if (!same(next, old)) {
-				byKey.set(key, next);
-				updated++;
-			}
-		}
-		const rows = [...byKey.values()];
-		const next = text(rows);
-		if (added || updated || read(path) == null) files[path] = next;
-		sets[set] = { added, updated, total: rows.length };
-	}
-
-	// what the actions did, for the mock server: <set>.js (bound) or EntityContainer.js
-	const kept = [];
-	const byFile = new Map();
-	for (const action of service.actions ?? []) {
-		if (!Object.keys(action.effects).length) continue;
-		const path = join(dataPath, `${action.bound ? action.set : "EntityContainer"}.js`);
-		(byFile.get(path) ?? byFile.set(path, []).get(path)).push(action);
-	}
-	for (const [path, list] of byFile) {
-		if (read(path) != null) kept.push(path);
-		else files[path] = actionsFile(list, esm);
-	}
-	return { files, sets, metadataDiffers, kept };
-}
-
-/** A mock server file whose executeAction does what the recorded actions did: set their fields. */
-function actionsFile(actions, esm) {
-	const table = Object.fromEntries(actions.map((a) =>
-		[a.name, { set: a.set, keys: a.keys, returns: !!a.returns, effects: a.effects }]));
-	return `// What these actions did while they were recorded (ui5-odata-vault): each sets the fields below
-// on the entity it is called on. For SAP's UI5 tooling mock server (@sap-ux/ui5-middleware-fe-mockserver).
-// Edit freely: recording again never overwrites this file.
-const ACTIONS = ${JSON.stringify(table, null, "\t").replace(/\n/g, "\n")};
-
-// a V2 function import's parameter from the URL: TravelUUID='A1' → "A1", ID=5 → 5
-function fromUrl(odataRequest, name) {
-	const raw = odataRequest?.allParams?.get(name);
-	if (raw == null) return undefined;
-	const quoted = /^(?:guid|datetime|datetimeoffset)?'(.*)'$/s.exec(raw);
-	if (quoted) return quoted[1].replace(/''/g, "'");
-	return /^-?\\d+(?:\\.\\d+)?$/.test(raw) ? Number(raw) : raw;
-}
-
-${esm ? "export default" : "module.exports ="} {
-	async executeAction(actionDefinition, actionData, keys, odataRequest) {
-		const name = String(actionDefinition.name).split(".").pop();
-		const action = ACTIONS[name];
-		if (!action) {
-			return this.throwError(\`"\${name}" is not mocked\`, 501, { error: { message: \`"\${name}" is not mocked\` } });
-		}
-		const keyValues = keys && Object.keys(keys).length ? keys
-			: Object.fromEntries(action.keys.map((key) => [key, actionData?.[key] ?? fromUrl(odataRequest, key)]));
-		const entity = await this.base.getEntityInterface(action.set);
-		const found = await entity.fetchEntries(keyValues, odataRequest);
-		const current = Array.isArray(found) ? found[0] : found;
-		if (!current) {
-			return this.throwError(\`No \${action.set} \${JSON.stringify(keyValues)}\`, 404, { error: { message: "Not found" } });
-		}
-		const updated = { ...current, ...action.effects }; // updateEntry replaces the whole row
-		await entity.updateEntry(keyValues, updated, action.effects, odataRequest);
-		return action.returns ? updated : undefined;
-	}
-};
-`;
+	const isThere = (path) => read(path) != null, documents = changedOf(documentsOf(service, metadataPath), read);
+	const rows = rowFiles(service, dataPath, read);
+	const [kept, missing] = [true, false].map((there) => (
+		Object.entries(actionFiles(service.actions ?? [], dataPath, esm)).filter(([path]) => isThere(path) === there)));
+	return {
+		files: { ...documents, ...rows.files, ...Object.fromEntries(missing) }, sets: rows.sets,
+		metadataDiffers: metadataPath in documents && isThere(metadataPath), kept: kept.map(([path]) => path)
+	};
 }
 
 /**
@@ -148,6 +108,6 @@ export function defaultMockPaths(service, webapp = "webapp") {
 	const metadataPath = service.localUri && !/^\w+:|^\//.test(service.localUri)
 		? join(webapp, service.localUri.replace(/^\.\//, ""))
 		: join(webapp, "localService", name, "metadata.xml");
-	const folder = metadataPath.split("/").slice(0, -1).join("/");
+	const folder = folderOf(metadataPath);
 	return { metadataPath, dataPath: join(folder, "data") };
 }

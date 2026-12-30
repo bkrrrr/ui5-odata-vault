@@ -79,9 +79,13 @@ sap.ui.define([
 	}
 
 	const v4Requests = {
-		create(model, { path, body }) {
-			const context = model.bindList(`/${path}`).create(body, true);
-			return context.created().then(() => context.getObject());
+		async create(model, { path, body }) {
+			const list = model.bindList(`/${path}`), context = list.create(body, true);
+			await context.created();
+			const row = context.getObject();
+			// a new list locks its group until the next renderings, and the model's headers with it
+			list.destroy();
+			return row;
 		},
 		update(model, { body, etag }, context) {
 			const changes = Object.entries(body).map(([name, value]) => context.setProperty(name, value));

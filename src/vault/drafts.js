@@ -1,201 +1,164 @@
 // Drafts on the device: Edit copies a saved record with everything in it, the app changes the copy, and saving turns
-// the differences into ordinary changes of the saved record. Until then nothing is sent.
-//
-// A draft's rows are changes of the kind "create" with the state "draft": write() changes them like other new rows.
+// the differences into ordinary changes of the saved record. A draft's rows are changes of the kind "create" with
+// the state "draft".
 
-import { isDraftSet } from "./metadata.js";
-import { checkNoDraft, checkRowFree, create, insert, isTemporary, removeRow, updateRow } from "./changes.js";
-import { ODataError, unsupported } from "./errors.js";
+import { isTemporary } from "./changes.js";
+import { ODataError, refused, unsupported } from "./errors.js";
 import { filesOf } from "./media.js";
-
-/** @typedef {import("./changes.js").Change} Change */
-
-const text = (value) => JSON.stringify(value ?? null);
-/** The same record's saved row, or its draft */
-const keyAs = (data, set, row, active) => data.keyOf(set, { ...row, IsActiveEntity: active });
-
-const refused = (message) => {
-	const error = new ODataError(409, message);
-	error.final = true; // the server does not know the device's draft
-	return error;
-};
-
-/** The navigations to rows that belong to a record and its drafts: its items */
-const partsOf = (data, set) => data.info(set).cascade.filter((nav) => {
-	const target = data.meta.sets[data.info(set).navigation[nav].set];
-	return target && isDraftSet(target);
-});
+import { checkNoDraft, checkRowFree, createRow, removeRow, updateRow } from "./rows.js";
+import { keyAs, partsOf, rowsOf } from "./saved.js";
 
 /**
- * Whether drafts can be made on the device: the server must take the saved record directly. CAP does; services with a
- * discard action of their own (RAP) may want each step of the draft.
+ * @typedef {import("./changes.js").Change} Change
+ * @typedef {import("./overlay.js").Work} Work
  */
-export const canDraft = ({ draft }) => !!draft?.activate && !draft.discard;
+
+const text = (value) => JSON.stringify(value ?? null);
 
 /**
  * What a request to an action of the draft wants: "Orders(...)/Service.draftEdit".
+ * @param {any} data
+ * @param {any[]} steps
  * @returns {{ set: string, does: string } | null}
  */
-export function draftAction(data, steps) {
-	const [first, action] = steps, info = data.meta.sets[first?.name];
-	if (steps.length !== 2 || !first.key || !info?.draft || !action.name.includes(".")) return null;
-	const does = Object.keys(info.draft).find((k) => info.draft[k] === action.name);
+export function draftAction(data, [first, action, ...rest]) {
+	const actions = data.meta.sets[first?.name]?.draft;
+	if (!actions || !first.key || !action || rest.length) return null;
+	const does = Object.keys(actions).find((k) => actions[k] === action.name);
 	return does ? { set: first.name, does } : null;
 }
 
+// ---------- edit ----------
+
 /**
  * Edit: a copy of the record as the app sees it, with its items.
+ * @param {Work} work
  * @param {boolean} [keeps]  the action's PreserveChanges; false: a new copy in place of the one there is
  * @returns {string} the draft's key
  */
-export function edit(data, base, changes, set, row, keeps = true) {
-	if (row.IsActiveEntity === false) throw new ODataError(400, "It is a draft already");
-	if (data.info(set).keys.some((k) => isTemporary(row[k]))) {
-		throw refused("The server has not given this new record its key yet. Sync first, then edit it.");
-	}
-	checkRowFree(changes, set, data.keyOf(set, row));
-	const key = keyAs(data, set, row, false), last = changes.find(set, key), old = last?.state === "draft" ? last : null;
-	if (old && keeps) throw refused("A draft for this record exists already on this device");
-	if (!old) checkNoDraft(data, changes, set, row);
-	if (old) changes.remove(changes.list.filter((c) => c.group === old.group));
-	else if (data.get(set, key) || row.HasDraftEntity) {
-		throw new ODataError(409, "A draft for this record exists already on the server");
-	}
-	const group = -changes.nextId; // no other change may join it
-	const copy = (from, saved, parent) => {
-		const savedKey = data.keyOf(from, saved), own = keyAs(data, from, saved, false);
-		const files = Object.fromEntries(filesOf(data.info(from)).map((f) => [f, data.medium(from, saved, f)]));
-		const draft = { ...saved, ...files, IsActiveEntity: false, HasActiveEntity: true, HasDraftEntity: false };
-		delete draft["@odata.etag"];
-		if ("DraftMessages" in data.info(from).properties) draft.DraftMessages = [];
-		const before = base.get(from, savedKey) ?? undefined, children = [];
-		insert(changes, {
-			group, kind: "create", set: from, key: own, body: {}, row: draft, state: "draft", ...parent && { parent },
-			origin: { row: { ...saved, ...files }, links: data.get(from, savedKey).links, etag: before?.row["@odata.etag"], before, children }
-		});
-		for (const nav of partsOf(data, from)) {
-			const target = data.navigation(from, nav).set;
-			for (const child of data.related(from, saved, nav)) {
-				const childKey = data.keyOf(target, child);
-				children.push({ nav, set: target, key: childKey, row: child, before: base.get(target, childKey) });
-				copy(target, child, { set: from, key: own, nav });
-			}
+export function edit(work, set, row, keeps = true) {
+	const { data, changes } = work, saved = { set, key: data.keyOf(set, row) }, key = keyAs(data, saved, false);
+	checkEditable(work, saved, row);
+	const known = changes.find(set, key), isLocal = known?.state === "draft";
+	if (isLocal && keeps) throw refused("A draft for this record exists already on this device");
+	if (isLocal) changes.remove(changes.list.filter((c) => c.group === known.group));
+	else {
+		checkNoDraft(work, set, row);
+		if (data.get(set, key) || row.HasDraftEntity) {
+			throw new ODataError(409, "A draft for this record exists already on the server");
 		}
-	};
-	copy(set, row, null);
+	}
+	copyToDraft(work, saved, { group: -changes.nextId }); // no other change may join it
 	return key;
 }
 
-/**
- * Save: the draft becomes the saved record, and its differences are changes to be sent.
- * @returns {{ key: string, isNew: boolean }}
- */
-export function activate(data, base, changes, set, row, group) {
-	const root = changes.find(set, data.keyOf(set, row));
-	const rows = changes.list.filter((c) => c.group === root.group);
-	const key = keyAs(data, set, row, true);
-	if (!root.origin) {
-		for (const c of rows) {
-			c.row = { ...c.row, IsActiveEntity: true, HasActiveEntity: false, HasDraftEntity: false };
-			c.body = { ...c.body, IsActiveEntity: true };
-			c.key = data.keyOf(c.set, c.row);
-			if (c.parent) c.parent = { ...c.parent, key: savedKey(data, c.parent) };
-			Object.assign(c, { state: "pending", group });
-		}
-		root.deep = true;
-		return { key, isNew: true };
+function checkEditable({ data, changes }, saved, row) {
+	if (row.IsActiveEntity === false) throw new ODataError(400, "It is a draft already");
+	if (data.info(saved.set).keys.some((k) => isTemporary(row[k]))) {
+		throw refused("The server has not given this new record its key yet. Sync first, then edit it.");
 	}
-	changes.remove(rows);
-	const partsIn = (c) => rows.filter((r) => r.parent?.set === c.set && r.parent.key === c.key);
-	/** A new item with its own new items, as an app would create it */
-	const bodyOf = (c) => {
-		const body = { ...c.body, IsActiveEntity: true };
-		for (const part of partsIn(c)) (body[part.parent.nav] ??= []).push(bodyOf(part));
-		return body;
-	};
-	/** @returns {boolean}  whether anything in it is different */
-	const save = (c, parent) => {
-		const { origin } = c, own = keyAs(data, c.set, c.row, true), parts = partsIn(c);
-		const fields = Object.fromEntries(Object.entries(c.body).filter(([f, v]) => (
-			// a file that is not on the device is not the same as none
-			(origin.row[f] === undefined && data.info(c.set).properties[f] === "Edm.Stream") || text(v) !== text(origin.row[f]))));
-		let isChanged = Object.keys(fields).length > 0;
-		for (const part of parts.filter((p) => p.origin)) {
-			isChanged = save(part, { set: c.set, key: own, nav: part.parent.nav }) || isChanged;
-		}
-		for (const { nav, set: target, key: gone, before, row: old } of origin.children) {
-			if (parts.some((p) => p.set === target && p.key === keyAs(data, target, old, false))) continue;
-			removeRow(data, base, changes, target, gone, group, { before, parent: { set: c.set, key: own, nav } });
-			isChanged = true;
-		}
-		for (const part of parts.filter((p) => !p.origin)) {
-			const owner = { set: c.set, key: own, row: origin.row, nav: part.parent.nav };
-			create(data, changes, part.set, bodyOf(part), group, owner);
-			isChanged = true;
-		}
-		// also without a field of its own: the way to what changed inside it
-		if (isChanged) {
-			const change = updateRow(base, changes, c.set, own, fields, group, { ...origin, parent });
-			if (!parent && change.kind === "update") change.deep = true;
-		}
-		return isChanged;
-	};
-	save(root, null);
-	return { key, isNew: false };
+	checkRowFree(changes, saved);
 }
 
-/** A record's row and those of its items: [set, key][] */
-function rowsOf(data, set, row) {
-	return [[set, data.keyOf(set, row)], ...partsOf(data, set).flatMap((nav) => data.related(set, row, nav)
-		.flatMap((part) => rowsOf(data, data.navigation(set, nav).set, part)))];
+function copyToDraft(work, { set, key: savedKey }, { group, parent = null }) {
+	const { data, base, changes } = work, { row: saved, links } = data.get(set, savedKey);
+	const files = Object.fromEntries(filesOf(data.info(set)).map((f) => [f, data.medium(set, saved, f)]));
+	const row = { ...saved, ...files };
+	const draft = { ...row, IsActiveEntity: false, HasActiveEntity: true, HasDraftEntity: false };
+	delete draft["@odata.etag"];
+	if ("DraftMessages" in data.info(set).properties) draft.DraftMessages = [];
+	const before = base.get(set, savedKey) ?? undefined, key = keyAs(data, { set, key: savedKey }, false);
+	const children = partsOf(data, set).flatMap((nav) => {
+		const target = data.navigation(set, nav).set;
+		return data.related(set, saved, nav).map((child) => {
+			const childKey = data.keyOf(target, child);
+			return { nav, set: target, key: childKey, row: child, before: base.get(target, childKey) ?? undefined };
+		});
+	});
+	changes.insert({ group, kind: "create", set, key, body: {}, row: draft, state: "draft", ...parent && { parent },
+		origin: { row, links, etag: before?.row["@odata.etag"], before, children } });
+	for (const child of children) copyToDraft(work, child, { group, parent: { set, key, nav: child.nav } });
+}
+
+// ---------- save ----------
+
+/**
+ * Save: the draft becomes the saved record, and its differences are changes to be sent.
+ * @param {Work} work
+ * @returns {{ key: string, isNew: boolean }}
+ */
+export function activate(work, set, row) {
+	const { data, changes } = work, root = /** @type {Change} */ (changes.find(set, data.keyOf(set, row)));
+	const rows = changes.list.filter((c) => c.group === root.group), key = keyAs(data, root, true);
+	if (root.origin) {
+		changes.remove(rows);
+		saveRow(work, rows, root, null);
+	} else {
+		root.deep = true;
+		for (const c of rows) activateNew(work, c);
+	}
+	return { key, isNew: !root.origin };
+}
+
+function activateNew({ data, group }, change) {
+	const { parent } = change;
+	Object.assign(change, {
+		state: "pending", group, key: keyAs(data, change, true), body: { ...change.body, IsActiveEntity: true },
+		row: { ...change.row, IsActiveEntity: true, HasActiveEntity: false, HasDraftEntity: false }
+	});
+	if (parent) change.parent = { ...parent, key: keyAs(data, parent, true) };
+}
+
+const partsIn = (rows, { set, key }) => rows.filter(({ parent }) => parent?.set === set && parent.key === key);
+
+/** A new item with its own new items, as an app would create it */
+function bodyOf(rows, change) {
+	const body = { ...change.body, IsActiveEntity: true };
+	for (const part of partsIn(rows, change)) (body[part.parent.nav] ??= []).push(bodyOf(rows, part));
+	return body;
+}
+
+function differencesOf(data, { set, body, origin }) {
+	const { properties } = data.info(set);
+	// a file that is not on the device is not the same as none
+	const isUnknown = (field) => origin.row[field] === undefined && properties[field] === "Edm.Stream";
+	const isDifferent = ([field, value]) => isUnknown(field) || text(value) !== text(origin.row[field]);
+	return Object.fromEntries(Object.entries(body).filter(isDifferent));
+}
+
+/** @returns {boolean}  whether anything in it is different */
+function saveRow(work, rows, draft, parent) {
+	const { data } = work, { set, origin } = draft, saved = { set, key: keyAs(data, draft, true) };
+	const fields = differencesOf(data, draft), parts = partsIn(rows, draft);
+	const [copied, added] = [parts.filter((p) => p.origin), parts.filter((p) => !p.origin)];
+	const isStillThere = (child) => copied.some((p) => p.set === child.set && keyAs(data, p, true) === child.key);
+	const removed = origin.children.filter((child) => !isStillThere(child));
+
+	const isPartChanged = copied.map((p) => saveRow(work, rows, p, { ...saved, nav: p.parent.nav })).includes(true);
+	for (const { nav, before, ...id } of removed) removeRow(work, id, { before, parent: { ...saved, nav } });
+	for (const part of added) {
+		createRow(work, part.set, bodyOf(rows, part), { ...saved, row: origin.row, nav: part.parent.nav });
+	}
+	if (!isPartChanged && !removed.length && !added.length && !Object.keys(fields).length) return false;
+
+	// also without a field of its own: the way to what changed inside it
+	const change = updateRow(work, saved, fields, { ...origin, parent });
+	if (!parent && change.kind === "update") change.deep = true;
+	return true;
 }
 
 /**
  * Save, for a draft that is on the server: the service's action goes there after the draft's other changes.
+ * @param {Work} work
  * @param {string} action  its name in the app's request
  * @returns {{ key: string, isNew: boolean }}
  */
-export function saveOnServer(data, base, changes, set, row, action) {
+export function saveOnServer({ data, base, changes }, set, row, action) {
 	const key = data.keyOf(set, row), stored = base.get(set, key);
 	if (!stored) throw unsupported("saving this draft"); // made on the device, but not as a draft
 	const rows = new Map([...rowsOf(base, set, stored.row), ...rowsOf(data, set, row)].map((r) => [r.join("|"), r]));
-	const refused = changes.saving(set, key);
-	if (refused) changes.remove([refused]);
-	insert(changes, { group: -changes.nextId, // no other change may join it
+	changes.remove([changes.saving(set, key)]); // the service had refused it
+	changes.insert({ group: -changes.nextId, // no other change may join it
 		kind: "activate", set, key, body: {}, action, rows: [...rows.values()], state: "pending" });
-	return { key: savedKey(data, { set, key }), isNew: !row.HasActiveEntity };
-}
-
-/** What saving a draft does to the stored rows: they take the place of the saved ones */
-export function applySaved(data, set, key) {
-	const draft = data.get(set, key);
-	if (!draft) return;
-	const saved = savedKey(data, { set, key }), known = data.get(set, saved);
-	const links = {}, parts = partsOf(data, set).map((nav) => ({ nav, set: data.navigation(set, nav).set }));
-	for (const [nav, keys] of Object.entries(draft.links)) {
-		if (nav !== "SiblingEntity" && nav !== "DraftAdministrativeData") links[nav] = keys;
-	}
-	for (const { nav, set: target } of parts) {
-		const keys = data.related(set, draft.row, nav).map((row) => data.keyOf(target, row));
-		const kept = new Set(keys.map((k) => savedKey(data, { set: target, key: k })));
-		for (const old of known ? data.related(set, known.row, nav) : []) {
-			for (const [s, k] of kept.has(data.keyOf(target, old)) ? [] : rowsOf(data, target, old)) data.remove(s, k);
-		}
-		for (const k of keys) applySaved(data, target, k);
-		links[nav] = [...kept];
-	}
-	const row = { ...draft.row, IsActiveEntity: true, HasActiveEntity: false, HasDraftEntity: false };
-	delete row["@odata.etag"];
-	if (known?.row["@odata.etag"]) row["@odata.etag"] = known.row["@odata.etag"];
-	for (const field of filesOf(data.info(set))) row[field] = data.medium(set, draft.row, field);
-	data.media.delete(`${set}|${saved}`);
-	data.remove(set, key);
-	data.put(set, saved, { row, links, from: known?.from ?? draft.from });
-}
-
-/** The key of the saved row for a draft's key */
-export function savedKey(data, { set, key }) {
-	const values = JSON.parse(key), at = data.info(set).keys.indexOf("IsActiveEntity");
-	if (at >= 0) values[at] = true;
-	return JSON.stringify(values);
+	return { key: keyAs(data, { set, key }, true), isNew: !row.HasActiveEntity };
 }

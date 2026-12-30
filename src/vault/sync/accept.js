@@ -1,8 +1,8 @@
 // What the server made of the changes goes into the stored rows.
 
-import { fileFields } from "../changes.js";
-import { applySaved } from "../drafts.js";
 import { filesOf } from "../media.js";
+import { fileFields } from "../overlay.js";
+import { applySaved } from "../saved.js";
 import { topOf } from "./requests.js";
 
 /** The row's own fields of an answer, without its nested rows */
@@ -12,7 +12,7 @@ export function rowOf(data, set, row) {
 }
 
 /** The server gave another key: everything that knows the old one learns it */
-function rename(data, changes, set, key, row) {
+function rename({ data, changes }, { set, key }, row) {
 	const next = data.keyOf(set, row);
 	if (next === key) return;
 	data.aliases.set(`${set}|${key}`, next);
@@ -20,11 +20,11 @@ function rename(data, changes, set, key, row) {
 	for (const change of changes.list) {
 		if (change.parent?.set === set && change.parent.key === key) change.parent.key = next;
 		if (change.kind === "upload" && change.set === set && change.key === key) change.key = next;
-		renameReferences(data, change, set, old, row);
+		renameReferences(data, change, { set, old, row });
 	}
 }
 
-function renameReferences(data, change, set, old, row) {
+function renameReferences(data, change, { set, old, row }) {
 	const { navigation, joins } = data.info(change.set);
 	const pairs = Object.entries(joins).filter(([nav]) => !navigation[nav].many && navigation[nav].set === set)
 		.flatMap(([, join]) => join);
@@ -66,7 +66,7 @@ function acceptSent(data, { kind, set, key, body, row: created }) {
 function acceptRow(data, changes, change, raw) {
 	const { kind, set, key, body } = change, known = data.get(set, key), row = rowOf(data, set, raw);
 	acceptChildren(data, changes, change, raw);
-	if (kind === "create") rename(data, changes, set, key, row);
+	if (kind === "create") rename({ data, changes }, { set, key }, row);
 	const merged = { ...known?.row, ...row };
 	for (const f of filesOf(data.info(set))) if (f in body) merged[f] = body[f];
 	const next = data.keyOf(set, row), links = known ? data.linksAfter(set, known, merged) : {};
@@ -75,8 +75,8 @@ function acceptRow(data, changes, change, raw) {
 }
 
 /** New rows that were sent with their new record */
-function acceptChildren(data, changes, { set, key }, raw) {
-	const children = changes.list.filter((c) => c.kind === "create" && c.parent?.set === set && c.parent.key === key);
+function acceptChildren(data, changes, change, raw) {
+	const children = changes.childrenOf(change).filter((c) => c.kind === "create");
 	for (const [i, child] of children.entries()) {
 		const siblings = raw[child.parent.nav], { keys } = data.info(child.set);
 		const same = siblings?.find((s) => keys.every((k) => s[k] === child.row[k])) ?? siblings?.[i];
