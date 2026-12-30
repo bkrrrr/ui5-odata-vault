@@ -62,6 +62,12 @@ export class Data {
 		return JSON.stringify(values);
 	}
 
+	/** The key as fields of a row */
+	keyFields(set, key) {
+		const values = JSON.parse(key);
+		return Object.fromEntries(this.info(set).keys.map((k, i) => [k, values[i]]));
+	}
+
 	put(set, key, stored) {
 		if (!this.sets.has(set)) this.sets.set(set, new Map());
 		this.sets.get(set).set(key, stored);

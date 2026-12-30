@@ -15,15 +15,21 @@ import { v2 } from "./dialect/v2.js";
 import { v4 } from "./dialect/v4.js";
 import { ODataError, notStored, unsupported } from "./errors.js";
 import { OWN_HEADER, wrapHttp } from "./http.js";
-import { bodyOf, describe, each, mediaFields, toBase64 } from "./media.js";
+import { bodyOf, describe, each, fromBase64, mediaFields, toBase64 } from "./media.js";
 import { fromV2, fromV4 } from "./metadata.js";
 import { parseExpand } from "./options.js";
-import { entityPath, sendChanges } from "./sync.js";
+import { filePath } from "./sync/path.js";
+import { Sync, isVisible } from "./sync/send.js";
 
 const READING = new Set(["GET", "HEAD"]);
+const ROW_HEADERS = { "Content-Type": "application/json", "OData-Version": "4.0" };
 const METADATA_HEADERS = { "Content-Type": "application/xml", "OData-Version": "4.0" };
 /** How long a server may take to say that it is there, in milliseconds */
 const REACH_TIMEOUT = 5000;
+/** The server or the way to it has a problem, not the change: try again later */
+const LATER = new Set([401, 408, 429, 502, 503, 504]);
+/** The requests as a whole were refused because of what is in them: wrong, or too big */
+const OF_CHANGE = new Set([400, 413]);
 let vaults = 0;
 
 /**
@@ -48,6 +54,16 @@ let vaults = 0;
  * @typedef {object} Models
  * @property {(options: { serviceUrl: string, version: string, headers: Record<string, string> }) => Promise<any>}
  *   requestMetadata  a service's metadata, as UI5 has it
+ * @property {(options: { serviceUrl: string, version: string, headers: Record<string, string> }) => Connection} connect
+ * @property {(value: any, type: string, version: string) => string} formatLiteral  a key's value in a URL
+ *
+ * @typedef {object} Connection  one of UI5's models, to send changes
+ * @property {(requests: import("./sync/requests.js").ChangeRequest[], headers: Record<string, string>) =>
+ *   Promise<{ rows?: any[], error?: Failure, failure?: Failure }>} send  error: of a change; failure: of all, before
+ *   the service looked at them
+ * @property {() => void} close
+ *
+ * @typedef {import("./sync/send.js").Failure} Failure
  *
  * @typedef {object} Service
  * @property {string} root  absolute, ending in "/"
@@ -113,6 +129,19 @@ const isSameMedia = (a, b) => a.etag === b.etag && Object.keys(a.fields).length 
 /** @param {import("./changes.js").Change} a @param {import("./changes.js").Change} b */
 const isSameUpload = (a, b) => a.kind === "upload" && Object.keys({ ...a, ...b }).every((f) => a[f] === b[f]);
 
+const later = ({ status, message }) => (
+	new ODataError(status, status ? message : `The server cannot be reached (${message})`));
+
+/** What the service says in an error @param {string} text  its answer */
+function messageOf(text) {
+	try {
+		const { message } = JSON.parse(text).error;
+		return message.value ?? message; // V2 has it with a language
+	} catch {
+		return null;
+	}
+}
+
 export class Vault {
 	/** @type {Service[]} */
 	#services;
@@ -132,6 +161,8 @@ export class Vault {
 	#busy = 0;
 	/** The $metadata that UI5's model is about to read, by the service's root */
 	#documents = new Map();
+	/** The rows that UI5's model is about to change, by address: as they are stored, with the version they had */
+	#rows = new Map();
 	/** @type {Required<Keep>[]} */
 	#keeps;
 	/** @type {ReturnType<typeof automatic> | null} */
@@ -261,7 +292,8 @@ export class Vault {
 
 	#newData({ root }, metadata, definitions) {
 		const meta = this.#infos.get(`${root}|${metadata}`);
-		const data = new Data(meta.version === "4.0" ? v4(meta) : v2(meta, root));
+		const literal = (value, type) => this.#models.formatLiteral(value, type, meta.version);
+		const data = new Data(meta.version === "4.0" ? v4(meta, literal) : v2(meta, root, literal));
 		for (const { set, filter, drafts } of definitions.values()) {
 			data.fetched.add(set);
 			if (drafts) data.listsDrafts.add(set);
@@ -317,10 +349,13 @@ export class Vault {
 	}
 
 	/** A request of the vault's own models */
-	async #answerOwn({ url }, network) {
-		const { root } = this.#serviceOf(url);
-		if (!url.startsWith(`${root}$metadata`)) return network();
-		return { status: 200, headers: METADATA_HEADERS, body: this.#documents.get(root) };
+	async #answerOwn({ method, url }, network) {
+		const { root } = this.#serviceOf(url), row = method === "GET" && this.#rows.get(decodeURIComponent(url));
+		if (url.startsWith(`${root}$metadata`)) return { status: 200, headers: METADATA_HEADERS, body: this.#documents.get(root) };
+		if (row) return { status: 200, headers: ROW_HEADERS, body: JSON.stringify(row) };
+		const result = await network();
+		this.#reached(!!result);
+		return result;
 	}
 
 	/** Whether the stored data comes before the server: it knows something the server does not */
@@ -540,20 +575,19 @@ export class Vault {
 			for (const service of this.#services.filter((s) => s.changes.list.some((c) => c.state !== "draft"))) {
 				// copies: the app reads on while they are worked on
 				const work = { data: service.data.copy(), changes: service.changes.copy() };
-				const server = {
-					send: (path, options) => this.#request(service, path, options),
-					file: (path) => this.#loadFile(service, `${service.root}${path}`)
-				};
+				const server = this.#serverOf(service);
 				const save = async () => {
 					await this.#save(service, { data: work.data.copy(), changes: work.changes.copy() });
 					this.#notify();
 				};
 				try {
 					await this.#fetchToken(service); // before anything is marked as sent
-					sent += await sendChanges(work, server, save);
+					sent += await new Sync(work, server, save).run();
 				} catch (error) {
 					if (!(error instanceof ODataError)) throw error;
 					errors.push(error); // the other services go on
+				} finally {
+					server.close();
 				}
 			}
 			if (sent) this.#version++;
@@ -603,6 +637,47 @@ export class Vault {
 			await this.#save(service, { data, changes });
 			this.#version++;
 		});
+	}
+
+	/** @returns {import("./sync/send.js").Server & { close(): void }} */
+	#serverOf(service) {
+		const { root } = service, { version } = service.data.meta;
+		this.#documents.set(root, service.metadata);
+		const connection = this.#models.connect({ serviceUrl: root, version, headers: this.#ownHeaders });
+		return {
+			close: () => connection.close(),
+			send: async (requests) => {
+				for (const { path, etag, row } of requests) {
+					const known = { ...row, ...etag && { "@odata.etag": etag } };
+					if (row) this.#rows.set(decodeURIComponent(`${root}${path}`), known);
+				}
+				const headers = { ...await this.#headers(), ...this.#ownHeaders };
+				const { rows, error, failure } = await connection.send(requests, headers);
+				this.#rows.clear();
+				const refused = failure ?? error;
+				const isLater = failure ? !OF_CHANGE.has(failure.status) : LATER.has(error?.status);
+				if (refused && isLater) throw later(refused);
+				if (refused) return { error: refused };
+				return { rows: rows?.map((r, i) => r && service.data.dialect.row(requests[i].set, r)) };
+			},
+			read: async (path) => {
+				const { status, text } = await this.#request(service, path);
+				if (status === 404) return null;
+				if (status >= 300) throw new ODataError(status, messageOf(text) ?? `HTTP ${status}`);
+				return text ? JSON.parse(text) : null;
+			},
+			file: (path) => this.#loadFile(service, `${root}${path}`),
+			putFile: async (path, medium, etag) => {
+				const { status, headers, text } = await this.#request(service, path, {
+					method: medium ? "PUT" : "DELETE", ...medium && { body: fromBase64(medium.data) },
+					headers: { ...medium && { "Content-Type": medium.type }, ...etag && { "If-Match": etag } }
+				});
+				if (status < 300) return { etag: headers.get("ETag") };
+				const error = { status, message: messageOf(text) ?? `HTTP ${status}` };
+				if (LATER.has(status)) throw later(error);
+				return { error };
+			}
+		};
 	}
 
 	async #fetchToken(service) {
@@ -705,12 +780,7 @@ export class Vault {
 			isMetadata ? { headers: { Accept: "application/xml" } } : {});
 		const text = await response.text();
 		if (response.ok) return text;
-		let message = response.statusText;
-		try {
-			message = JSON.parse(text).error.message;
-			message = message.value ?? message; // V2
-		} catch { /* no OData error: the status has to do */ }
-		throw new ODataError(response.status, message || `HTTP ${response.status}`);
+		throw new ODataError(response.status, messageOf(text) || response.statusText || `HTTP ${response.status}`);
 	}
 
 	/**
@@ -768,7 +838,7 @@ export class Vault {
 		const files = wanted.flatMap(({ set, field }) => [...loaded.get(set) ?? []]
 			.map(([key, { row }]) => ({ set, field, row, key })));
 		await each(files, async ({ set, field, row, key }) => {
-			const id = `${set}|${key}`, path = `${entityPath(data, set, key)}/${field}`;
+			const id = `${set}|${key}`, path = filePath(data, { set, key }, field);
 			const etag = row["@odata.etag"], known = data.media.get(id);
 			const isSame = etag && known?.etag === etag && field in known.fields;
 			const medium = isSame ? known.fields[field] : await this.#loadFile(service, `${root}${path}`);
@@ -865,7 +935,7 @@ export class Vault {
 		const all = this.#services.flatMap((service) => service.changes.list);
 		const changes = this.#services.flatMap((service) => service.changes.list
 			// not a draft, nor one that only leads to a change inside it
-			.filter((c) => c.state !== "draft" && !(c.kind === "update" && c.state === "pending" && !Object.keys(c.body).length))
+			.filter((c) => c.state !== "draft" && isVisible(c))
 			.map((change) => this.#changeInfo(service, change)));
 		const sets = this.#services.flatMap((service) => this.#setsOf(service)).map((info) => {
 			const own = changes.filter((c) => c.service === info.service && c.set === info.set);

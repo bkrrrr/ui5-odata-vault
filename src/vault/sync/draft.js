@@ -1,0 +1,56 @@
+// A draft that was saved on the device goes the way the service wants it: Edit, the changes, the files, Activate.
+
+import { activateRequest, discardRequest, draftFiles, draftRequests, editRequest, newDraftRequest } from "./requests.js";
+import { draftKey, entityPath } from "./path.js";
+
+/** The change that stands for a saved draft @param {import("../changes.js").Change[]} group */
+export const draftOf = (group) => group.find((c) => c.deep) ?? null;
+
+/**
+ * @param {import("./send.js").Server} server
+ * @param {() => Promise<void>} save
+ * @returns {Promise<import("./send.js").Result>}  its one row is the saved record
+ */
+export async function sendDraft(server, data, changes, root, save) {
+	const isNew = root.kind === "create";
+	const start = await server.send([isNew ? newDraftRequest(data, changes, root) : editRequest(data, root)]);
+	if (start.error) return start;
+	root.isOnServer = true;
+	await save();
+	const result = await fillDraft(server, data, changes, root, isNew);
+	if (result.error) await server.send([discardRequest(data, root)]);
+	delete root.isOnServer;
+	return result;
+}
+
+async function fillDraft(server, data, changes, root, isNew) {
+	const requests = isNew ? [] : draftRequests(data, changes, root);
+	if (requests.length) {
+		const { error } = await server.send(requests);
+		if (error) return { error };
+	}
+	for (const { path, medium } of draftFiles(data, changes, root)) {
+		const { error } = await server.putFile(path, medium, "*");
+		if (error) return { error };
+	}
+	return server.send([activateRequest(data, root)]);
+}
+
+/**
+ * After a lost connection: takes away what is left of our draft.
+ * @returns {Promise<boolean>}  false: there is a draft that may have somebody's work in it
+ */
+export async function discardLeftover(server, data, root) {
+	const path = entityPath(data, root.set, draftKey(data, root));
+	const draft = await server.read(path);
+	if (!draft) return true;
+	if (!root.isOnServer && root.kind !== "create" && !await isUntouched(server, path)) return false;
+	await server.send([discardRequest(data, root)]);
+	delete root.isOnServer;
+	return true;
+}
+
+async function isUntouched(server, path) {
+	const admin = await server.read(`${path}/DraftAdministrativeData`);
+	return !!admin?.CreationDateTime && admin.CreationDateTime === admin.LastChangeDateTime;
+}

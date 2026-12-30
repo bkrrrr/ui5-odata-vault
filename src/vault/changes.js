@@ -19,7 +19,8 @@ import { ODataError, notStored, unsupported } from "./errors.js";
  * @property {Record<string, any>} [row]  create: the whole row as it is shown
  * @property {{ set: string, key: string, nav: string }} [parent]  the row in whose list it was made; the others have it
  *   if they came with a draft
- * @property {boolean} [deep]  the change of a record that is sent as one, with the changes of its items
+ * @property {boolean} [deep]  a saved draft's record: it is sent as a draft, with the changes of its items
+ * @property {boolean} [isOnServer]  deep: the server has the draft we made for it
  * @property {string} [field]  upload: where it belongs
  * @property {import("./media.js").Medium | null} [medium]  upload: null removes it
  * @property {string} [action]  activate: the service's action
@@ -263,10 +264,8 @@ export function write(base, changes, { method, url, headers, body }, group, anyS
 
 /**
  * An image or file for a row, or none. In a draft on the device it is saved with the draft, else it is sent on its own.
- * @param {{ etag?: string, before?: import("./Data.js").StoredRow }} [based]  the version it is based on, if
- *   that is not the stored one
  */
-export function upload(data, base, changes, set, key, field, medium, based = {}) {
+export function upload(data, base, changes, set, key, field, medium) {
 	const known = changes.find(set, key);
 	if (known?.state === "draft") {
 		updateRow(base, changes, set, key, fileFields(data, set, field, medium), known.group);
@@ -279,9 +278,9 @@ export function upload(data, base, changes, set, key, field, medium, based = {})
 		Object.assign(last, { medium, state: last.state === "rejected" ? "pending" : last.state });
 		return;
 	}
-	const before = based.before ?? base.get(set, key) ?? undefined;
+	const before = base.get(set, key) ?? undefined;
 	insert(changes, { group: -changes.nextId, kind: "upload", set, key, field, medium, body: {},
-		etag: based.etag ?? before?.row["@odata.etag"], before, state: "pending" });
+		etag: before?.row["@odata.etag"], before, state: "pending" });
 }
 
 /** Edit, save or check a draft. To discard it is a DELETE */

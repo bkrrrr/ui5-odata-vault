@@ -230,7 +230,7 @@ test("Edit takes the images along; a draft's image is only the draft's until it 
 	expect(vault.state).toMatchObject({ pending: 0, drafts: 1 });
 	expect((await send("POST", `${product(1, false)}/DraftService.draftActivate`, {})).status).toBe(200);
 	expect(await local(`${product(1, true)}/image`)).toEqual(file(1));
-	expect(kinds()).toEqual(["upload pending"]);
+	expect(kinds()).toEqual(["update pending"]);
 	online(true);
 	expect(await vault.sync()).toEqual({ sent: 1, open: 0 });
 	expect(await remote(`${product(1, true)}/image`)).toEqual(file(1));
@@ -243,11 +243,11 @@ test("a draft with a photo of an item, a removed image and a field: all of it ar
 	await send("POST", `${product(1, true)}/DraftService.draftEdit`, {});
 	await send("PATCH", product(1, false), { name: "edited" });
 	await remove(`${product(1, false)}/image`);
-	await upload(`${part(1, false)}/photo`, photo(5, 5000), "image/png");
+	await upload(`${part(1, false)}/photo`, photo(5), "image/png");
 	await send("POST", `${product(1, false)}/DraftService.draftActivate`, {});
 	const check = async (get) => {
 		expect(await get(`${product(1, true)}/image`)).toMatchObject(NONE);
-		expect(await get(`${part(1, true)}/photo`)).toEqual(file(5, 5000, "image/png"));
+		expect(await get(`${part(1, true)}/photo`)).toEqual(file(5, undefined, "image/png"));
 		expect(await get(`${part(2, true)}/photo`)).toEqual(other);
 	};
 	await check(local);
@@ -266,25 +266,79 @@ test("a new draft with images is one new record", async ({ baseURL }) => {
 	const key = (active) => `Products(ID=${ID},IsActiveEntity=${active})`;
 	const { body: item } = await send("POST", `${key(false)}/parts`, {});
 	await upload(`${key(false)}/image`, photo(1));
-	await upload(`Parts(ID=${item.ID},IsActiveEntity=false)/photo`, photo(2, 5000), "image/png");
+	await upload(`Parts(ID=${item.ID},IsActiveEntity=false)/photo`, photo(2), "image/png");
 	expect((await send("POST", `${key(false)}/DraftService.draftActivate`, {})).status).toBe(201);
 	online(true);
 	expect((await vault.sync()).open).toBe(0);
 	expect(await remote(`${key(true)}/image`)).toEqual(file(1));
-	expect(await remote(`Parts(ID=${item.ID},IsActiveEntity=true)/photo`)).toEqual(file(2, 5000, "image/png"));
+	expect(await remote(`Parts(ID=${item.ID},IsActiveEntity=true)/photo`)).toEqual(file(2, undefined, "image/png"));
 });
 
-test("an item's photo that is too big for the service is refused, the rest goes on", async ({ baseURL }) => {
-	const { vault, send, upload, online, kinds } = await open(baseURL, DRAFTS);
-	online(false);
-	await send("POST", `${product(1, true)}/DraftService.draftEdit`, {});
-	await upload(`${part(1, false)}/photo`, photo(5));
-	await send("POST", `${product(1, false)}/DraftService.draftActivate`, {});
+/** A draft with a field and an item's photo, saved on the device */
+async function savedDraft(baseURL) {
+	const all = await open(baseURL, DRAFTS);
+	all.online(false);
+	await all.send("POST", `${product(1, true)}/DraftService.draftEdit`, {});
+	await all.send("PATCH", product(1, false), { name: "mine" });
+	await all.upload(`${part(1, false)}/photo`, photo(5), "image/png");
+	await all.send("POST", `${product(1, false)}/DraftService.draftActivate`, {});
+	return all;
+}
+
+test("the service refuses an item's photo: no draft is left there, and the rest goes on", async ({ baseURL }) => {
+	const { vault, scope, server, upload, online, kinds } = await savedDraft(baseURL);
 	await upload(`${product(2, true)}/image`, photo(6));
 	online(true);
+	const { network } = scope;
+	scope.network = (input, init) => (init?.method === "PUT" && String(input).includes("Parts")
+		? Promise.resolve(Response.json({ error: { message: "Too big" } }, { status: 413 })) : network(input, init));
 	expect((await vault.sync()).sent).toBe(1);
 	expect(new Set(kinds())).toEqual(new Set(["update rejected"]));
-	expect(vault.state.changes.at(-1).message).toContain("too large");
+	expect(vault.state.changes.at(-1).message).toBe("Too big");
+	expect(await server("GET", product(1, true))).toMatchObject({ name: "Product 1", HasDraftEntity: false });
+});
+
+for (const [step, isStep] of Object.entries({
+	photo: ({ method }) => method === "PUT", save: ({ body }) => String(body).includes("draftActivate"),
+	fields: ({ body }) => String(body).includes("PATCH ")
+})) {
+	for (const arrives of [true, false]) {
+		test(`the connection breaks at the ${step} of a draft, ${arrives ? "after" : "before"} it arrived`, async ({ baseURL }) => {
+			const { vault, scope, server, remote, online } = await savedDraft(baseURL);
+			online(true);
+			const { network } = scope;
+			scope.network = async (input, init) => {
+				if (!isStep(init ?? {})) return network(input, init);
+				if (arrives) await (await network(input, init)).text();
+				throw new TypeError("broken");
+			};
+			await expect(vault.sync()).rejects.toThrow("cannot be reached");
+			scope.network = network;
+			expect((await vault.sync()).open).toBe(0);
+			expect(await server("GET", product(1, true))).toMatchObject({ name: "mine", HasDraftEntity: false });
+			expect(await remote(`${part(1, true)}/photo`)).toEqual(file(5, undefined, "image/png"));
+		});
+	}
+}
+
+test("a draft that someone began while the connection was gone is not taken away", async ({ baseURL }) => {
+	const { vault, scope, server, online } = await savedDraft(baseURL);
+	online(true);
+	const { network } = scope;
+	scope.network = async (input, init) => {
+		if (init?.method === "POST") throw new TypeError("broken");
+		return network(input, init);
+	};
+	await expect(vault.sync()).rejects.toThrow("cannot be reached");
+	scope.network = network;
+	await server("POST", `${product(1, true)}/DraftService.draftEdit`, {});
+	await server("PATCH", product(1, false), { name: "work of another device" });
+	expect(await vault.sync()).toMatchObject({ sent: 0 });
+	expect(vault.state.changes[0]).toMatchObject({ state: "pending", message: expect.stringContaining("draft") });
+	expect((await server("GET", product(1, false))).name).toBe("work of another device");
+	await server("DELETE", product(1, false));
+	expect((await vault.sync()).open).toBe(0);
+	expect((await server("GET", product(1, true))).name).toBe("mine");
 });
 
 test("a draft of the server gets its image before it is saved", async ({ baseURL }) => {

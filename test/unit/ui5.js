@@ -11,7 +11,7 @@ const scopes = new Map();
 globalThis.ProgressEvent ??= class extends Event {};
 
 /** The XMLHttpRequest of a window that only has a fetch */
-export const xhrFor = (scope) => class extends EventTarget {
+export const xhrFor = (scope, send = scope.fetch) => class extends EventTarget {
 	#request;
 	#headers = {};
 	#response = new Headers();
@@ -30,7 +30,7 @@ export const xhrFor = (scope) => class extends EventTarget {
 	async send(body) {
 		const { method, url } = this.#request;
 		try {
-			const answer = await scope.fetch(url, { method, headers: this.#headers, body: body ?? undefined });
+			const answer = await send(url, { method, headers: this.#headers, body: body ?? undefined });
 			this.responseText = await answer.text();
 			this.status = answer.status;
 			this.#response = answer.headers;
@@ -85,7 +85,7 @@ function forwarding(Own) {
 let starting = null;
 async function start() {
 	const src = new URL("sap-ui-core.js", `${pathToFileURL(resources).href}/`).href;
-	const { window } = new JSDOM(`<script id="sap-ui-bootstrap" src="${src}" data-sap-ui-async="true"
+	const { window } = new JSDOM(`<script id="sap-ui-bootstrap" src="${src}" data-sap-ui-async="true" data-sap-ui-log-level="FATAL"
 		data-sap-ui-compat-version="edge" data-sap-ui-resource-roots='{ "ui5.odata.vault": "${library}" }'></script>`,
 	{ url: src, runScripts: "dangerously", resources: "usable" });
 	await new Promise((resolve) => { window.addEventListener("load", resolve); });
@@ -94,9 +94,11 @@ async function start() {
 }
 
 /** The library's module with UI5's models, for one vault */
-export const modelsFor = (scope) => new Proxy({}, {
-	get: (_, name) => async (options) => {
+export async function modelsFor(scope) {
+	const models = await (starting ??= start());
+	const inScope = (method) => (options) => {
 		scopes.set(options.headers[OWN_HEADER], scope);
-		return (await (starting ??= start()))[name](options);
-	}
-});
+		return models[method](options);
+	};
+	return { ...models, requestMetadata: inScope("requestMetadata"), connect: inScope("connect") };
+}

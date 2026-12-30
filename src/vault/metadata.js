@@ -10,7 +10,8 @@
  * @property {Record<string, string>} labels
  * @property {string[]} computed  fields only the server sets
  * @property {string[]} cascade  navigations whose rows are deleted with the row
- * @property {Record<string, string> | null} draft  the actions edit, activate, prepare, discard; null: no drafts
+ * @property {Record<string, string> | null} draft  qualified names of the actions edit, activate, prepare, discard;
+ *   null: no drafts
  * @property {Record<string, string>} mediaTypes  a file's field → the field with its content type
  *
  * @typedef {{ version: "2.0" | "4.0", sets: Record<string, SetInfo> }} ServiceInfo
@@ -76,7 +77,8 @@ function v4Join(csdl, nav) {
 
 function v4Draft(annotations) {
 	const root = annotations?.[TERMS.draftRoot];
-	return root ? mapValues(defined(mapValues(DRAFT_ACTIONS, (name) => root[name])), (action) => localName(action.split("(")[0])) : null;
+	if (!root) return null;
+	return mapValues(defined(mapValues(DRAFT_ACTIONS, (name) => root[name])), (action) => action.split("(")[0]);
 }
 
 /** @returns {ServiceInfo} */

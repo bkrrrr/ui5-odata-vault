@@ -134,7 +134,7 @@ test("the service refuses to save: it is a draft again, is corrected and saved",
 	online(true);
 	const { network } = scope;
 	scope.network = async (input, init) => (String(init?.body).includes("draftActivate")
-		? new Response(JSON.stringify({ error: { message: "The title is wrong" } }), { status: 400 }) : network(input, init));
+		? Response.json({ error: { message: "The title is wrong" } }, { status: 400 }) : network(input, init));
 	expect(await vault.sync()).toEqual({ sent: 1, open: 1 });
 	expect(vault.state.changes).toMatchObject([{ kind: "activate", state: "rejected", message: "The title is wrong" }]);
 	expect((await get(DRAFT)).body.title).toBe("wrong");

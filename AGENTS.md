@@ -12,6 +12,8 @@ Offline data for UI5 apps, and a recorder for the OData data an app reads.
   OData V2 model, `draft/` one that edits with drafts.
   `srv/drafts.cds` has orders and products with drafts, for `drafts.spec.js`, `local-drafts.spec.js`, `server-drafts.spec.js` and
   `uploads.spec.js` in `test/unit/writing/`; `srv/pictures.cds` rows with images, for `media.spec.js` and `uploads.spec.js`.
+- `src/vault/sync/`: `send.js` takes the changes group by group, `requests.js` says what they are for UI5's models, `draft.js` sends
+  saved drafts through the service's actions, `check.js` asks the server about conflicts and lost answers.
 - `src/vault/dialect/`: the stored rows and the engine are V4; `v2.js` translates requests, answers and changes.
 
 ## Rules

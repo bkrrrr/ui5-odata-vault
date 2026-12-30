@@ -154,6 +154,7 @@ const { sent, open } = await vault.sync();
 - **Refused changes** stay on the list with the server's message. Correct the record, or drop the change.
 - **New records** with a GUID key keep the key made on the device. Other keys are made up (large negative numbers, or
   `$new-…`) until the server gives the real one, which then replaces it everywhere.
+- **Changes are sent by UI5's own OData models**, with the version (ETag) the change was based on.
 - **If the connection breaks** while a change is being sent, the next sync asks the server whether it arrived. If
   nobody can tell, the change is marked "unclear" and never sent again unasked.
 - A `$batch` change set stays together: all of it is done or none.
@@ -186,10 +187,7 @@ upload, as with a server.
 
 - It is sent as it is, in a request of its own, after the record's other changes. Of several for one field only the last is sent.
 - If the record changed on the server meanwhile, it is a conflict for the person to decide. Without ETags nobody can notice.
-- In a draft it belongs to the draft, and is sent when the person has saved it.
-- **Files of a draft's items** go to the server inside the record, as text in base64, because CAP takes them only so. CAP
-  refuses more than 100 KB there, and the change is then marked as refused. For photos of items raise its limit:
-  `"cds": { "server": { "body_parser": { "limit": "50mb" } } }`. The record's own files have no such limit.
+- In a draft, also in one of its items, it belongs to the draft and is sent with it once the person has saved it.
 
 ### Drafts on the device
 
@@ -198,8 +196,8 @@ An app that edits with drafts calls the same actions as before. Without the serv
 - **Edit** copies the record with its items. The items must be on the device, so `expand` them.
 - **The draft stays on the device** until the person saves or discards it, also over a restart. Nothing is sent, and nobody
   else is kept from editing the record. `drafts` in the model `vault` has their number.
-- **Save** compares the draft with what was there and sends the differences: the record and its items in one request, all
-  or nothing.
+- **Save** compares the draft with what was there. The sync takes the differences the service's own way: its Edit, the
+  changes, the files, its Save. If anything is refused, the draft is discarded there and the record stays as it was.
 - **Conflicts** are noticed for the whole record: also if someone else only changed an item. If someone is editing it, the
   change waits for a later sync.
 - Checks and values that the service makes come only with the sync. If it refuses the record, edit and save it again.

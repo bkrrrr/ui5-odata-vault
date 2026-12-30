@@ -7,8 +7,6 @@ const JSON_TYPE = "application/json;odata.metadata=minimal;IEEE754Compatible=tru
  * @typedef {object} Dialect
  * @property {import("../metadata.js").ServiceInfo} meta  with V4 types
  * @property {Record<string, string>} headers  for reading
- * @property {string} contentType  of a body that is sent
- * @property {string} updateMethod
  * @property {string} count  the query option that asks for all rows' number
  * @property {(set: string, field: string) => string} typeOf  the service's own Edm type
  * @property {(value: any, type: string) => string} literal  a key's value in a URL
@@ -24,16 +22,18 @@ const JSON_TYPE = "application/json;odata.metadata=minimal;IEEE754Compatible=tru
  * @typedef {AppRequest & { set?: string, property?: string }} InnerRequest
  */
 
-/** @returns {Dialect} */
-export function v4(meta) {
+/**
+ * @param {import("../metadata.js").ServiceInfo} meta
+ * @param {Dialect["literal"]} literal  UI5's
+ * @returns {Dialect}
+ */
+export function v4(meta, literal) {
 	return {
 		meta,
 		headers: { Accept: JSON_TYPE, "OData-MaxVersion": "4.0", "OData-Version": "4.0" },
-		contentType: "application/json;charset=UTF-8;IEEE754Compatible=true",
-		updateMethod: "PATCH",
 		count: "$count=true",
 		typeOf: (set, field) => meta.sets[set].properties[field],
-		literal: (value, type) => (type === "Edm.String" ? `'${String(value).replace(/'/g, "''")}'` : String(value)),
+		literal,
 		row: (_, json) => json,
 		page: (_, json) => ({ rows: json.value, next: json["@odata.nextLink"] ?? null }),
 		body: (_, body) => body,
