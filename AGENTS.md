@@ -2,7 +2,8 @@
 
 Offline data for UI5 apps, and a recorder for the OData data an app reads.
 
-- `src/record/`: the recorder, ES modules for Node and browsers, no dependencies.
+- `src/record/`: the recorder, ES modules for Node and browsers, no dependencies. What it shares with the library is in the
+  library only (`core/multipart.js`, `core/urlPath.js`), imported by `shared.js`.
 - `ui5/src/`: the UI5 library `ui5.odata.vault`, published as it is; an app's own UI5 Tooling builds it. `core/` is the offline
   data without UI5: its modules only need `sap.ui.define`, so tests load them in Node (`test/unit/core.js`).
 - `npm run build` builds the test app and the library with UI5 Tooling (`test/app/app/dist`). The browser tests use that build.

@@ -4,6 +4,7 @@
 export { DataCollector } from "./collect.js";
 export { ODataRecorder } from "./ODataRecorder.js";
 export { parseMetadata } from "./metadata.js";
-export { pairBatch, parseMultipart } from "./batch.js";
+export { pairBatch } from "./batch.js";
+export { parseMultipart } from "./shared.js";
 export { defaultMockPaths, mockFiles } from "./files.js";
 export { watchFrameData } from "./frame.js";

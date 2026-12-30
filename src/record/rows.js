@@ -1,5 +1,5 @@
 import { fixedFields, typedLiteral } from "./fixed.js";
-import { segment, segments, typedKey } from "./path.js";
+import { segment, segments, typedKey } from "./shared.js";
 
 const SKIP_NAVIGATION = new Set(["DraftAdministrativeData", "SiblingEntity"]);
 /** The mock server does drafts itself */

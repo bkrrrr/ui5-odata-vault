@@ -163,14 +163,25 @@ test("a service no manifest declared is found by its $batch; a missing $metadata
 	expect(data.missingMetadata()).toEqual(["https://x.test/other/"]);
 });
 
-/** http://app.test: these files, and the package's own source under /src/ */
+/** http://app.test: these files, and the package's own source under /src/ and /ui5/ */
 const serve = (page, files) => page.route("http://app.test/**", async (route) => {
 	const { pathname } = new URL(route.request().url());
-	if (pathname.startsWith("/src/")) {
+	if (/^\/(?:src|ui5)\//.test(pathname)) {
 		return route.fulfill({ contentType: "text/javascript", body: readFileSync(new URL(`../..${pathname}`, import.meta.url), "utf8") });
 	}
 	const file = files[pathname];
 	return file ? route.fulfill({ contentType: file[0], body: file[1] }) : route.fulfill({ status: 404 });
+});
+
+test("the recorder leaves the page's own sap alone", async ({ page }) => {
+	await serve(page, { "/host.html": ["text/html", "<p>host</p>"] });
+	await page.goto("http://app.test/host.html");
+	expect(await page.evaluate(async () => {
+		const own = globalThis.sap = { ui: { define() {} } };
+		await import("/src/record/index.js");
+		return globalThis.sap === own;
+	})).toBe(true);
+	expect(globalThis.sap).toBeUndefined();
 });
 
 test("in the browser (the launchpad tile): the app frame's XMLHttpRequest and fetch are watched, also after it reloads", async ({ page }) => {
