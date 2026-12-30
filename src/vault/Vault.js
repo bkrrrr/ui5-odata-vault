@@ -62,6 +62,7 @@ const REACH_TIMEOUT = 5000;
  * @property {number} pending  changes that are not sent yet, all services together
  * @property {number} conflicts  how many of them need a decision
  * @property {ChangeInfo[]} changes
+ * @property {number} drafts  records that are being edited on the device: not sent until the person saves them
  *
  * @typedef {object} SetInfo
  * @property {string} service
@@ -474,8 +475,9 @@ export class Vault {
 	 */
 	reset({ force = false } = {}) {
 		return this.#exclusive(async () => {
-			const { pending } = this.state;
+			const { pending, drafts } = this.state;
 			if (pending && !force) throw new ODataError(409, `${pending} changes are not sent yet`);
+			if (drafts && !force) throw new ODataError(409, `${drafts} drafts are not saved yet`);
 			for (const service of this.#services.filter((s) => s.data)) {
 				const definitions = new Map();
 				const data = this.#newData(service, service.metadata, definitions);
@@ -495,7 +497,7 @@ export class Vault {
 		return this.#exclusive(async () => {
 			let sent = 0;
 			const errors = [];
-			for (const service of this.#services.filter((s) => s.changes.list.length)) {
+			for (const service of this.#services.filter((s) => s.changes.list.some((c) => c.state !== "draft"))) {
 				// copies: the app reads on while they are worked on
 				const work = { data: service.data.copy(), changes: service.changes.copy() };
 				const server = { send: (path, options) => this.#request(service, path, options) };
@@ -813,7 +815,10 @@ export class Vault {
 
 	/** @returns {VaultState} */
 	get state() {
+		const all = this.#services.flatMap((service) => service.changes.list);
 		const changes = this.#services.flatMap((service) => service.changes.list
+			// not a draft, nor one that only leads to a change inside it
+			.filter((c) => c.state !== "draft" && !(c.kind === "update" && c.state === "pending" && !Object.keys(c.body).length))
 			.map((change) => this.#changeInfo(service, change)));
 		const sets = this.#services.flatMap((service) => this.#setsOf(service)).map((info) => {
 			const own = changes.filter((c) => c.service === info.service && c.set === info.set);
@@ -823,7 +828,8 @@ export class Vault {
 			online: this.#hasNetwork && this.#reachable, busy: this.#busy > 0,
 			problem: this.#problem, version: this.#version,
 			lastFetch: sets.map((s) => s.fetchedAt).filter(Boolean).sort()[0] ?? null, sets,
-			pending: changes.length, conflicts: changes.filter((c) => c.state !== "pending").length, changes
+			pending: changes.length, conflicts: changes.filter((c) => c.state !== "pending").length, changes,
+			drafts: all.filter((c) => c.state === "draft" && !c.parent).length
 		};
 	}
 

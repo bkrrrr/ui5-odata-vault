@@ -51,9 +51,40 @@ function bodyOf(changes, change) {
 	return body;
 }
 
+/** Whether a change is sent with the record it belongs to */
+function isInRecord(changes, change) {
+	const owner = change.parent && changes.find(change.parent.set, change.parent.key);
+	return !!owner && ((change.kind === "create" && owner.kind === "create") || !!owner.deep || isInRecord(changes, owner));
+}
+
 /** The changes of a group that are requests of their own */
-const topOf = (changes, group) => group.filter((c) => !(c.kind === "create" && c.parent
-	&& changes.find(c.parent.set, c.parent.key)?.kind === "create"));
+const topOf = (changes, group) => group.filter((c) => !isInRecord(changes, c));
+
+/**
+ * A saved draft's changes in one request, since servers take changes of items only through their record: with the
+ * complete list of items where something changed. Those that did not change only bring their key.
+ */
+function deepBodyOf(data, changes, change) {
+	const view = changes.over(data);
+	const body = (c) => {
+		const { navigation, keys, properties, computed } = data.info(c.set), result = { ...c.body };
+		const parts = changes.list.filter((p) => p.parent?.set === c.set && p.parent.key === c.key);
+		for (const nav of new Set(parts.map((p) => p.parent.nav))) {
+			const { set } = navigation[nav];
+			result[nav] = view.related(c.set, view.get(c.set, c.key).row, nav).map((row) => {
+				const own = changes.find(set, data.keyOf(set, row));
+				return { ...Object.fromEntries(data.info(set).keys.map((k) => [k, row[k]])), ...own && body(own) };
+			});
+		}
+		if (c.kind !== "update" || data.get(c.set, c.key)) return result;
+		// deleted on the server meanwhile, and the person wants it: all of it
+		const known = Object.entries(c.before.row).filter(([f]) => f in properties && !computed.includes(f)
+			&& !keys.includes(f) && !NOT_SENT.has(f));
+		return { ...Object.fromEntries(known), ...result };
+	};
+	return body(change);
+}
+const NOT_SENT = new Set(["HasActiveEntity", "HasDraftEntity", "DraftMessages"]);
 
 /** The new rows a group refers to that are not sent with it: they have to go first */
 function waitsFor(data, changes, group) {
@@ -63,7 +94,7 @@ function waitsFor(data, changes, group) {
 		return Object.entries(joins).filter(([nav]) => !navigation[nav].many).flatMap(([nav, join]) => {
 			const values = join.map(([own]) => row[own]);
 			const target = navigation[nav].set;
-			return changes.list.filter((c) => c.kind === "create" && c.set === target && !group.includes(c)
+			return changes.list.filter((c) => c.kind === "create" && c.state !== "draft" && c.set === target && !group.includes(c)
 				&& join.every(([, other], i) => values[i] != null && c.row[other] === values[i]));
 		});
 	});
@@ -79,13 +110,14 @@ function batchOf(data, changes, group) {
 	const methods = { create: "POST", update: updateMethod, delete: "DELETE" };
 	const boundary = `sync_${group[0].id}`, set = `changes_${group[0].id}`;
 	const parts = topOf(changes, group).map((change, i) => {
+		const sent = change.deep ? deepBodyOf(data, changes, change) : bodyOf(changes, change);
 		const path = change.kind !== "create" ? entityPath(data, change.set, change.key)
 			: change.parent ? `${entityPath(data, change.parent.set, change.parent.key)}/${change.parent.nav}` : change.set;
 		const headers = [`Accept: ${Accept}`, ...change.etag ? [`If-Match: ${change.etag}`] : [],
 			...change.kind === "delete" ? [] : [`Content-Type: ${contentType}`]];
 		return [`--${set}`, "Content-Type: application/http", "Content-Transfer-Encoding: binary", `Content-ID: ${i + 1}`, "",
 			`${methods[change.kind]} ${path} HTTP/1.1`, ...headers, "",
-			change.kind === "delete" ? "" : JSON.stringify(data.dialect.body(change.set, bodyOf(changes, change)))].join("\r\n");
+			change.kind === "delete" ? "" : JSON.stringify(data.dialect.body(change.set, sent))].join("\r\n");
 	});
 	const type = `multipart/mixed;boundary=${set}`;
 	const body = [`--${boundary}`, `Content-Type: ${type}`, "", ...parts, `--${set}--`, `--${boundary}--`, ""].join("\r\n");
@@ -145,7 +177,7 @@ function accept(data, changes, group, answers) {
 				const row = { ...known.row, ...change.body };
 				delete row["@odata.etag"];
 				data.put(change.set, change.key, { ...known, row, links: data.linksAfter(change.set, known, row) });
-			}
+			} else if (change.kind === "create") data.put(change.set, change.key, { row: change.row, links: {}, from: ["sync"] });
 			return;
 		}
 		const row = rowOf(data, change.set, raw);
@@ -159,9 +191,17 @@ function accept(data, changes, group, answers) {
 		if (change.kind === "create") rename(data, changes, change.set, change.key, row);
 		const from = known?.from ?? ["sync"], merged = { ...known?.row, ...row };
 		const links = known ? data.linksAfter(change.set, known, merged) : {};
-		data.put(change.set, data.keyOf(change.set, row), { row: merged, links, from });
+		const key = data.keyOf(change.set, row), stored = { row: merged, links, from };
+		data.put(change.set, key, stored);
+		// a draft of it goes on: this is now the version it is based on
+		for (const { origin, set } of changes.list) {
+			if (origin && set === change.set && data.keyOf(set, origin.row) === key) {
+				Object.assign(origin, { etag: row["@odata.etag"], before: stored });
+			}
+		}
 	};
 	top.forEach((change, i) => take(change, answers[i]));
+	for (const root of top.filter((c) => c.deep)) for (const change of changes.inside(root)) take(change, null);
 	changes.remove(group);
 }
 
@@ -183,7 +223,11 @@ const equal = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b)
 async function arrived(server, data, changes, group) {
 	const top = topOf(changes, group), rows = [];
 	let answer = null;
-	for (const change of top) {
+	for (const change of [...top, ...top.filter((c) => c.deep).flatMap((c) => changes.inside(c))]) {
+		if (change.kind === "update" && !Object.keys(change.body).length) {
+			rows.push(null); // it only leads to what changed inside it
+			continue;
+		}
 		if (change.kind === "create" && data.info(change.set).keys.some((k) => !(k in change.body))) {
 			rows.push(null);
 			continue;
@@ -200,14 +244,20 @@ async function arrived(server, data, changes, group) {
 /** Why a group failed: rows that changed on the server are conflicts, everything else is a refusal */
 async function judge(server, data, group, error) {
 	const based = group.filter((c) => c.kind !== "create" && c.etag);
+	let isEdited = false;
 	for (const change of [409, 412, 404, 400, 428].includes(error.status) ? based : []) {
 		const row = await current(server, data, change);
-		if (row && row["@odata.etag"] === change.etag) continue;
+		if (row && row["@odata.etag"] === change.etag) {
+			isEdited ||= row.HasDraftEntity === true;
+			continue;
+		}
 		Object.assign(change, { state: "conflict", server: row,
 			message: row ? "Changed on the server in the meantime" : "Deleted on the server in the meantime" });
 	}
 	if (group.some((c) => c.state === "conflict")) {
 		for (const change of group) if (change.state === "sending") change.state = "pending"; // waits with it
+	} else if (isEdited && error.status === 409) { // until that draft is saved or discarded
+		for (const change of group) Object.assign(change, { state: "pending", message: error.message });
 	} else {
 		for (const change of group) Object.assign(change, { state: "rejected", message: error.message });
 	}

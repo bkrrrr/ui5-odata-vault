@@ -15,6 +15,8 @@ import { all, childrenOf, parseXml } from "./xml.js";
  * @property {Record<string, string>} labels  field → its label (Common.Label written at the field, sap:label)
  * @property {string[]} computed  fields only the server sets (Core.Computed, sap:creatable)
  * @property {string[]} cascade  navigations whose rows are deleted with the row (a composition's items)
+ * @property {Record<string, string> | null} draft  the actions for its drafts, their names without the namespace:
+ *   edit, activate, prepare, discard (Common.DraftRoot); null: it has none
  * @property {string[]} personal  fields that hold personal data (annotations, sap:semantics)
  *
  * @typedef {object} ServiceMetadata
@@ -43,6 +45,18 @@ export function isInside(sets, name, nav) {
 /** Whether an element itself carries Core.Computed */
 const isComputed = (element) => childrenOf(element, "Annotation")
 	.some((a) => /\.Computed$/.test(a.attrs.Term ?? "") && a.attrs.Bool !== "false");
+
+const DRAFT_ACTIONS = { EditAction: "edit", ActivationAction: "activate", PreparationAction: "prepare",
+	DiscardAction: "discard" };
+/** The actions in a Common.DraftRoot, without their namespace and binding: "SAP__self.Edit(ns.Type)" → "Edit" */
+function draftActions(element) {
+	const root = childrenOf(element, "Annotation").find((a) => /\.DraftRoot$/.test(a.attrs.Term ?? ""));
+	const [record] = root ? childrenOf(root, "Record") : [];
+	if (!record) return null;
+	return Object.fromEntries(childrenOf(record, "PropertyValue")
+		.filter((p) => DRAFT_ACTIONS[p.attrs.Property] && p.attrs.String)
+		.map((p) => [DRAFT_ACTIONS[p.attrs.Property], p.attrs.String.split("(")[0].split(".").at(-1)]));
+}
 
 /** The text of a Common.Label written directly in an element */
 const labelIn = (element) => childrenOf(element, "Annotation")
@@ -141,7 +155,7 @@ export function parseMetadata(xml) {
 				[b.attrs.Path, b.attrs.Target.split("/").at(-1)])));
 			sets[s.attrs.Name] = {
 				type, keys: [], properties: {}, navigation: {}, joins: {}, labels: {}, personal: [],
-				computed: [], cascade: []
+				computed: [], cascade: [], draft: draftActions(s)
 			};
 			setOfType[type] ??= s.attrs.Name;
 		}
@@ -189,6 +203,10 @@ export function parseMetadata(xml) {
 			if (isInside(sets, name, nav)) set.joins[nav] = [...join, [DRAFT_KEY, DRAFT_KEY]];
 			else delete set.joins[nav];
 		}
+	}
+	for (const block of all(root, "Annotations")) {
+		const set = sets[(block.attrs.Target ?? "").split("/")[1]];
+		if (set) set.draft ??= draftActions(block);
 	}
 	const actions = {};
 	for (const schema of schemas) {

@@ -116,5 +116,7 @@ function entity(data, set, key) {
 	const found = data.get(set, wanted) ?? data.get(set, data.aliases.get(`${set}|${wanted}`));
 	if (found) return found.row;
 	const name = `${set}(${Object.values(key).join(",")})`;
-	throw data.isComplete(set, fields.IsActiveEntity === false) ? new ODataError(404, `${name} does not exist`) : notStored(name);
+	const isDraft = fields.IsActiveEntity === false;
+	const saved = isDraft ? data.get(set, data.keyOf(set, { ...fields, IsActiveEntity: true })) : null;
+	throw data.isComplete(set, isDraft) || saved?.row.HasDraftEntity === false ? new ODataError(404, `${name} does not exist`) : notStored(name);
 }

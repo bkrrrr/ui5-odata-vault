@@ -7,7 +7,7 @@ Offline data for UI5 apps, and a recorder for the OData data an app reads.
 - `test/app/`: a CAP service with a UI5 app, `shop.orders`. Its pages for orders and stock must not know about the vault:
   only the manifest, `init.js`, the component, the side navigation and the routes to "Offline Data" do. `v2/` is an app with an
   OData V2 model.
-  `srv/drafts.cds` has orders with drafts, for `test/unit/writing/drafts.spec.js`; `srv/pictures.cds` rows with images,
+  `srv/drafts.cds` has orders with drafts, for `drafts.spec.js` and `local-drafts.spec.js` in `test/unit/writing/`; `srv/pictures.cds` rows with images,
   for `media.spec.js`.
 - `src/vault/dialect/`: the stored rows and the engine are V4; `v2.js` translates requests, answers and changes.
 

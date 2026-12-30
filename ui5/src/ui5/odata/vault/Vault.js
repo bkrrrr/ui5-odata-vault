@@ -11,7 +11,7 @@ sap.ui.define([
 	const { IndicationColor, ValueState } = coreLibrary;
 	const model = new JSONModel({
 		online: true, busy: false, problem: null, version: 0, lastFetch: null, sets: [],
-		pending: 0, conflicts: 0, changes: [], status: { text: "", state: "None" }
+		pending: 0, conflicts: 0, drafts: 0, changes: [], status: { text: "", state: "None" }
 	});
 	model.setDefaultBindingMode(BindingMode.OneWay);
 	let starting = null;
