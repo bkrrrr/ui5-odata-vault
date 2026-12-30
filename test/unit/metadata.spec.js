@@ -1,9 +1,11 @@
 // What the vault learns from UI5's metadata of real services.
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { OWN_HEADER } from "../../src/vault/http.js";
-import { fromV2, fromV4 } from "../../src/vault/metadata.js";
 import { modelsFor, xhrFor } from "./ui5.js";
+import { load } from "./core.js";
+
+const { OWN_HEADER } = load("core/http");
+const { fromV2, fromV4 } = load("core/metadata");
 
 async function metadataOf(name, version) {
 	const traffic = JSON.parse(readFileSync(new URL(`./traffic/${name}.json`, import.meta.url), "utf8"));

@@ -1,6 +1,6 @@
 // Fetching, updating and removing the data, and when the server is asked.
 import { expect, test } from "@playwright/test";
-import { Vault, memoryStore } from "../../src/vault/index.js";
+import { Vault, memoryStore } from "./core.js";
 import { modelsFor, xhrFor } from "./ui5.js";
 import { ROOT, openVault } from "./vault.js";
 

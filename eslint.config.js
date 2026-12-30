@@ -1,18 +1,19 @@
 import js from "@eslint/js";
 import globals from "globals";
 
+const LENGTH = { code: 120, tabWidth: 4, ignoreStrings: true, ignoreTemplateLiterals: true,
+	ignoreRegExpLiterals: true, ignoreUrls: true, ignoreComments: false };
 const LINES = { skipBlankLines: true, skipComments: true };
 
 export default [
-	{ ignores: ["node_modules/", ".features-gen/", "types/", "playwright-report/", "test-results/", "ui5/src/ui5/odata/vault/core.js"] },
+	{ ignores: ["node_modules/", ".features-gen/", "types/", "playwright-report/", "test-results/", "dist/", "test/app/app/dist/"] },
 	js.configs.recommended,
 	{
 		files: ["**/*.js"],
 		languageOptions: { ecmaVersion: 2024, sourceType: "module", globals: globals.node },
 		linterOptions: { reportUnusedDisableDirectives: "error" },
 		rules: {
-			"max-len": ["error", { code: 120, tabWidth: 4, ignoreStrings: true, ignoreTemplateLiterals: true,
-				ignoreRegExpLiterals: true, ignoreUrls: true, ignoreComments: false }],
+			"max-len": ["error", LENGTH],
 			complexity: ["error", 10],
 			"max-depth": ["error", 3],
 			"max-lines": ["error", { max: 400, ...LINES }],
@@ -29,15 +30,20 @@ export default [
 		}
 	},
 	{
-		// runs in the page
-		files: ["src/vault/**/*.js"],
-		languageOptions: { globals: globals.browser }
-	},
-	{
 		// one function around the module, with its dependencies as parameters
 		files: ["ui5/**/*.js", "test/app/app/**/*.js"],
 		languageOptions: { sourceType: "script", globals: { ...globals.browser, sap: "readonly" } },
-		rules: { "max-lines-per-function": "off", "max-params": "off" }
+		rules: {
+			// that function is as long as the file: its inner ones are limited by their statements and parameters
+			"max-len": ["error", { ...LENGTH, code: 124 }],
+			"max-lines-per-function": "off",
+			"max-statements": ["error", 25, { ignoreTopLevelFunctions: true }],
+			"max-params": "off",
+			"no-restricted-syntax": ["error", {
+				selector: ":not(Program > ExpressionStatement > CallExpression) > :function[params.length>4]",
+				message: "Too many parameters: at most 4"
+			}]
+		}
 	},
 	{
 		// functions passed to page.evaluate() run in the page
