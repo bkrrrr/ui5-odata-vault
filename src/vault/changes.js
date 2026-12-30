@@ -2,7 +2,7 @@
 // them that is sent later. What the server sent stays as it is; the changes are laid over it.
 
 import { isDraftSet, isInside } from "../record/metadata.js";
-import { activate, canDraft, draftAction, edit } from "./drafts.js";
+import { activate, applySaved, canDraft, draftAction, edit, saveOnServer } from "./drafts.js";
 import { answer, entityAnswer, locate, parseUrl } from "./engine.js";
 import { ODataError, notStored, unsupported } from "./errors.js";
 
@@ -10,7 +10,8 @@ import { ODataError, notStored, unsupported } from "./errors.js";
  * @typedef {object} Change
  * @property {number} id  their order
  * @property {number} group  changes with the same number are sent together: all of them or none
- * @property {"create" | "update" | "delete"} kind
+ * @property {"create" | "update" | "delete" | "activate"} kind  activate: saves a draft that is on the server, by the
+ *   draft's key
  * @property {string} set
  * @property {string} key  the row's key, as Data has it
  * @property {Record<string, any>} body  what is sent: the fields the app set
@@ -18,6 +19,8 @@ import { ODataError, notStored, unsupported } from "./errors.js";
  * @property {{ set: string, key: string, nav: string }} [parent]  the row in whose list it was made; the others have it
  *   if they came with a draft
  * @property {boolean} [deep]  the change of a record that is sent as one, with the changes of its items
+ * @property {string} [action]  activate: the service's action
+ * @property {[string, string][]} [rows]  activate: the draft's rows, as [set, key]
  * @property {Origin} [origin]  of a draft's row: the saved one it was copied from
  * @property {string} [etag]  the version it was based on
  * @property {import("./Data.js").StoredRow} [before]  the row it was based on
@@ -64,8 +67,14 @@ export class Changes {
 		return Math.max(0, ...this.list.map((c) => c.id)) + 1;
 	}
 
+	/** The latest change of a row: a discarded draft may be followed by a new one with the same key */
 	find(set, key) {
-		return this.list.find((c) => c.set === set && c.key === key) ?? null;
+		return this.list.filter((c) => c.set === set && c.key === key && c.kind !== "activate").at(-1) ?? null;
+	}
+
+	/** The change that saves a draft on the server @param {string} key  the draft's */
+	saving(set, key) {
+		return this.list.find((c) => c.set === set && c.key === key && c.kind === "activate") ?? null;
 	}
 
 	/** Changes that were made inside this one: a new row's own new rows */
@@ -104,11 +113,20 @@ export class Changes {
 				}
 				continue;
 			}
+			if (c.kind === "activate") {
+				if (c.state !== "rejected") applySaved(data, c.set, c.key); // else the person still has the draft
+				continue;
+			}
 			const stored = data.get(c.set, c.key) ?? c.before;
 			if (c.kind === "update") {
 				const row = { ...stored.row, ...c.body };
 				data.put(c.set, c.key, { ...stored, row, links: data.linksAfter(c.set, stored, row) });
-			} else for (const [set, key] of withChildren(data, c.set, c.key)) data.remove(set, key);
+				continue;
+			}
+			for (const [set, key] of withChildren(data, c.set, c.key)) data.remove(set, key);
+			if (stored.row.IsActiveEntity !== false) continue;
+			const key = data.keyOf(c.set, { ...stored.row, IsActiveEntity: true }), saved = data.get(c.set, key);
+			if (saved) data.put(c.set, key, { ...saved, row: { ...saved.row, HasDraftEntity: false } }); // discarded
 		}
 		return data;
 	}
@@ -220,11 +238,13 @@ function draft(base, changes, data, { set, does, path, step, options, given }, g
 		return rowAnswer(view, set, view.get(set, key).row, options, 201);
 	}
 	if (row.IsActiveEntity !== false) throw new ODataError(400, `"${path}": it is not a draft`);
+	const isLocal = changes.find(set, data.keyOf(set, row))?.state === "draft";
 	if (does === "activate") {
-		const { key, isNew } = activate(data, base, changes, set, row, group), view = changes.over(base);
+		const { key, isNew } = isLocal ? activate(data, base, changes, set, row, group)
+			: saveOnServer(data, base, changes, set, row, path.slice(path.indexOf("/") + 1));
+		const view = changes.over(base);
 		return rowAnswer(view, set, view.get(set, key).row, options, isNew ? 201 : 200);
 	}
-	if (changes.find(set, data.keyOf(set, row))?.state !== "draft") throw unsupported(`"${path}" of a draft on the server`);
 	return rowAnswer(data, set, row, options, 200); // only the server can check it: when it is sent
 }
 
@@ -252,10 +272,13 @@ export function checkFree(change) {
 }
 
 /** A saved record that has a draft on the device is only changed through that */
-function checkNoDraft(data, changes, set, row) {
+export function checkNoDraft(data, changes, set, row) {
 	if (!isDraftSet(data.info(set)) || !row.IsActiveEntity) return;
-	const found = changes.find(set, data.keyOf(set, { ...row, IsActiveEntity: false }));
-	if (found?.state === "draft") throw finalError("This record is being edited: save or discard the draft first");
+	const key = data.keyOf(set, { ...row, IsActiveEntity: false }), saving = changes.saving(set, key);
+	if (saving && saving.state !== "rejected") {
+		throw finalError("Its draft was saved and is not sent yet. Sync first, then change it.");
+	}
+	if (changes.find(set, key)?.state === "draft") throw finalError("This record is being edited: save or discard the draft first");
 }
 
 /** @param {Changes} changes @param {Omit<Change, "id">} change */
@@ -296,7 +319,8 @@ export function removeRow(data, base, changes, set, key, group, based = {}) {
 	const before = based.before ?? base.get(set, key) ?? known?.before;
 	const gone = withChildren(data, set, key).map(([s, k]) => changes.find(s, k)).filter(Boolean);
 	const inside = known ? changes.inside(known) : [];
-	changes.remove([...known ? [known] : [], ...gone, ...inside]);
+	const saving = changes.saving(set, key);
+	changes.remove([...known ? [known] : [], ...saving ? [saving] : [], ...gone, ...inside]);
 	if (known?.kind === "create") return;
 	const parent = known?.parent ?? based.parent;
 	insert(changes, { group: known?.group ?? group, kind: "delete", set, key, body: {},

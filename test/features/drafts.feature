@@ -101,3 +101,28 @@ Feature: Orders with drafts
 			| Theirs  | 0        |
 			| Part 4  | 3        |
 			| Part 0  | 6        |
+
+	Scenario: A draft that was started with the server is finished without it
+		When I press the row "1003"
+		And I press the button "Edit"
+		And I write "Started online" into "Title"
+		And I press "Offline Data" at the "navigation"
+		Then I should see "1" in the row "Drafts"
+		When the device goes offline
+		And I press "Orders" at the "navigation"
+		And I press the row "1003"
+		And I write "Finished offline" into "Title"
+		And I press the button "Save" at the "page footer"
+		Then I should see the button "Edit"
+		And I should see "2 not sent" at the "navigation"
+		When I press "Offline Data" at the "navigation"
+		And I press the tab "Changes"
+		Then I should see rows at the "Unsent Changes"
+			| Record           | Type        | Status       |
+			| Finished offline | Changed     | Not sent yet |
+			| Finished offline | Draft Saved | Not sent yet |
+		And the server has the order 1003 with the title "O'Neill board"
+		When the device is online again
+		Then I should see "All changes are sent"
+		And the server has the order 1003 with the title "Finished offline"
+		And no errors occurred

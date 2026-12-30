@@ -10,6 +10,7 @@ import { automatic } from "./automatic.js";
 import { batchAnswer, batchRequests } from "./batch.js";
 import { Changes, write } from "./changes.js";
 import { Data } from "./Data.js";
+import { savedKey } from "./drafts.js";
 import { answer, errorAnswer, read } from "./engine.js";
 import { v2 } from "./dialect/v2.js";
 import { v4 } from "./dialect/v4.js";
@@ -82,7 +83,7 @@ const REACH_TIMEOUT = 5000;
  * @property {string} set
  * @property {string} key
  * @property {string} title  its first text, to recognize it by
- * @property {"create" | "update" | "delete"} kind
+ * @property {"create" | "update" | "delete" | "activate"} kind  activate: a draft on the server is saved
  * @property {string} state  pending, or: conflict (changed on the server too), rejected (the server said no),
  *   unclear (the connection broke, it may have arrived)
  * @property {string} message
@@ -545,7 +546,9 @@ export class Vault {
 				if (!server) data.remove(set, key);
 			}
 			if (choice === "server") {
-				changes.remove([change, ...changes.inside(change)]);
+				// without it, the draft is not what the person saved: it stays a draft
+				const saves = changes.list.filter((c) => c.rows?.some(([s, k]) => s === set && k === key));
+				changes.remove([change, ...changes.inside(change), ...saves]);
 			} else if (state === "conflict") {
 				if (!server) throw new ODataError(409, "It was deleted on the server: only dropping the change is possible");
 				Object.assign(change, { state: "pending", etag: server["@odata.etag"], message: undefined });
@@ -864,7 +867,7 @@ export class Vault {
 	#changeInfo({ root, data, view }, change) {
 		const { id, set, key, kind, state, message = "", body, before, server } = change;
 		const { labels, properties, keys, computed } = data.info(set);
-		const row = view.get(set, key)?.row ?? before?.row ?? {};
+		const row = (view.get(set, key) ?? view.get(set, savedKey(data, { set, key })))?.row ?? before?.row ?? {};
 		const text = Object.keys(properties).find((p) => properties[p] === "Edm.String" && row[p]
 			&& !keys.includes(p) && !computed.includes(p));
 		const shown = JSON.parse(key).join(", ");
