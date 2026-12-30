@@ -17,7 +17,7 @@ Offline data for UI5 apps, and a recorder for the OData data an app reads.
 - `core/`: `Vault.js` is the API and decides who answers a request; `Service.js` holds what is stored of one service;
   `Remote.js` talks to the server and to UI5's models; `load.js` fetches; `LocalAnswer.js` answers from the stored rows with
   `engine.js` (reading) and `write.js` (`rows.js`, `drafts.js`); `state.js` makes the model `vault`.
-- Stored rows never change offline. Changes are a list (`changes.js`), and `overlay.js` lays them over the rows: what the app sees.
+- Stored rows never change offline. Changes are a list (`Changes.js`), and `overlay.js` lays them over the rows: what the app sees.
 - `core/sync/`: `send.js` takes the changes group by group, `requests.js` says what they are for UI5's models, `draft.js` sends
   saved drafts through the service's actions, `check.js` asks the server about conflicts and lost answers.
 - `core/dialect/`: the stored rows and the engine are V4; `v2.js` translates requests, answers and changes.

@@ -1,4 +1,4 @@
-sap.ui.define(["./changes", "./emptyData", "./overlay"], (Changes, emptyData, Overlay) => {
+sap.ui.define(["./Changes", "./emptyData", "./overlay"], (Changes, emptyData, Overlay) => {
 	"use strict";
 
 	const { overlay } = Overlay;

@@ -5,7 +5,7 @@
 //   const vault = await Vault.start({ services: ["/odata/v4/orders/"], store });   // before the model exists
 //   await vault.fetch("Orders", { filter: "status eq 'open'", expand: "items,customer" });
 sap.ui.define([
-	"./automatic", "./changes", "./errors", "./http", "./load", "./LocalAnswer", "./media", "./Remote",
+	"./automatic", "./Changes", "./errors", "./http", "./load", "./LocalAnswer", "./media", "./Remote",
 	"./Service", "./batch", "./emptyData", "./state", "./sync/resolve", "./sync/send"
 ], (
 	automatic, Changes, Errors, Http, Load, LocalAnswer, Media, Remote, Service, Batch, emptyData, contentState,
