@@ -1,0 +1,44 @@
+<mvc:View xmlns="sap.m" xmlns:core="sap.ui.core" xmlns:f="sap.f" xmlns:mvc="sap.ui.core.mvc"
+	core:require="{ Int32: 'sap/ui/model/odata/type/Int32', Int64: 'sap/ui/model/odata/type/Int64',
+		 formatMessage: 'sap/base/strings/formatMessage' }"
+	controllerName="shop.draft.controller.Orders" displayBlock="true" height="100%">
+	<f:DynamicPage id="page">
+		<f:title>
+			<f:DynamicPageTitle>
+				<f:heading>
+					<Title text="{i18n>orders}"/>
+				</f:heading>
+			</f:DynamicPageTitle>
+		</f:title>
+		<f:content>
+			<Table id="table" growing="true" growingThreshold="10" items="{
+					path: '/Orders', sorter: { path: 'number' }, parameters: {
+						$count: true, $filter: 'IsActiveEntity eq false or SiblingEntity/IsActiveEntity eq null'
+					}
+				}">
+				<headerToolbar>
+					<OverflowToolbar>
+						<Title id="count" level="H2" text="{ parts: ['i18n>ordersCount', { path: 'header>$count', type: 'Int64' }], formatter: 'formatMessage' }"/>
+						<ToolbarSpacer/>
+						<Button id="create" text="{i18n>create}" type="Transparent" press=".onCreate"/>
+					</OverflowToolbar>
+				</headerToolbar>
+				<columns>
+					<Column width="12rem"><Text text="{i18n>number}"/></Column>
+					<Column><Text text="{i18n>title}"/></Column>
+					<Column minScreenWidth="Tablet" demandPopin="true"><Text text="{i18n>customer}"/></Column>
+				</columns>
+				<items>
+					<ColumnListItem type="Navigation" press=".onOpen">
+						<HBox columnGap="0.5rem">
+							<Text text="{ path: 'number', type: 'Int32', formatOptions: { groupingEnabled: false } }"/>
+							<ObjectMarker type="Draft" visible="{= !${IsActiveEntity} }"/>
+						</HBox>
+						<Text text="{title}"/>
+						<Text text="{customer/name}"/>
+					</ColumnListItem>
+				</items>
+			</Table>
+		</f:content>
+	</f:DynamicPage>
+</mvc:View>
