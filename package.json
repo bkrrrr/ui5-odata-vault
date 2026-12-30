@@ -78,6 +78,6 @@
     "globals": "17.14.0",
     "playwright-bdd": "9.2.1",
     "typescript": "^7.0.2",
-    "ui5-playwright-gherkin": "^0.3.14"
+    "ui5-playwright-gherkin": "^0.3.15"
   }
 }
