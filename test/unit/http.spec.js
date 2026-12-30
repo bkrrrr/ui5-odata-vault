@@ -27,3 +27,12 @@ test("other requests are left alone: abort, JSON, sync, errors", async ({ page }
 		ours: ["load,loadend", 200, "object"], aborted: ["abort,loadend", 0, "string"], same: true
 	});
 });
+
+test("a built app loads the library as one file", async ({ page }) => {
+	const loaded = [];
+	page.on("request", (request) => loaded.push(new URL(request.url()).pathname));
+	await page.goto("/app/index.html");
+	await page.waitForFunction(() => window.sap?.ui?.require?.("ui5/odata/vault/Vault"));
+	expect(loaded.filter((path) => path.startsWith("/resources/ui5/odata/vault/") && path.endsWith(".js")))
+		.toEqual(["/resources/ui5/odata/vault/library-preload.js"]);
+});

@@ -1,6 +1,6 @@
 // Changes made offline, and what becomes of them when they are sent to a real service.
 import { expect, test } from "@playwright/test";
-import { memoryStore } from "../../../src/vault/index.js";
+import { memoryStore } from "../core.js";
 import { slowTimers } from "../ui5.js";
 import { ROOT, openVault } from "../vault.js";
 

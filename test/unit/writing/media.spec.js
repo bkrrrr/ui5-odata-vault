@@ -1,6 +1,6 @@
 // Images and other files (Edm.Stream): loaded with their rows, and answered as the server does.
 import { expect, test } from "@playwright/test";
-import { memoryStore } from "../../../src/vault/index.js";
+import { memoryStore } from "../core.js";
 import { openVault } from "../vault.js";
 
 const PICTURES = "/odata/v4/pictures/";
@@ -164,7 +164,7 @@ test("what cannot be kept is said at once", async ({ baseURL }) => {
 test("XMLHttpRequest gets the file as it asks for it", async ({ page, baseURL }) => {
 	await page.goto("/app/index.html");
 	const seen = await page.evaluate(async (path) => {
-		const { Vault, memoryStore: memory } = await import("/src/vault/index.js");
+		const { Vault, memoryStore: memory } = await new Promise((resolve) => { window.sap.ui.require(["ui5/odata/vault/core"], resolve); });
 		const models = await new Promise((resolve, reject) => {
 			window.sap.ui.require(["ui5/odata/vault/models"], resolve, reject);
 		});

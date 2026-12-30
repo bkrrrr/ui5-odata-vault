@@ -1,5 +1,5 @@
 // A vault in Node, against the test app's service: its "window" has a fetch and a network to switch off.
-import { Vault, memoryStore } from "../../src/vault/index.js";
+import { Vault, memoryStore } from "./core.js";
 import { modelsFor, xhrFor } from "./ui5.js";
 
 export const ROOT = "/odata/v4/orders/";

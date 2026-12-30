@@ -2,7 +2,7 @@
 sap.ui.define(["sap/m/MessageBox", "sap/ui/core/mvc/Controller"], (MessageBox, Controller) => {
 	"use strict";
 
-	return Controller.extend("shop.draft.controller.Orders", {
+	return Controller.extend("shop.orders.draft.controller.Orders", {
 		onInit() {
 			const component = this.getOwnerComponent(), title = this.byId("count");
 			title.setModel(component.getModel(), "header");

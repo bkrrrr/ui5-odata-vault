@@ -4,7 +4,7 @@ sap.ui.define(["sap/ui/Device", "sap/ui/core/mvc/Controller"], (Device, Controll
 	/** Pages without an item of their own */
 	const PARENTS = { order: "orders", offlineChange: "offlineData" };
 
-	return Controller.extend("shop.draft.controller.App", {
+	return Controller.extend("shop.orders.draft.controller.App", {
 		onInit() {
 			this.getOwnerComponent().getRouter().attachRouteMatched((event) => {
 				const name = event.getParameter("name");

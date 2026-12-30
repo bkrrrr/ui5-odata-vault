@@ -2,7 +2,9 @@
 import { JSDOM } from "jsdom";
 import { pathToFileURL } from "node:url";
 import { resources } from "@abnamo/openui5";
-import { OWN_HEADER } from "../../src/vault/http.js";
+import { load } from "./core.js";
+
+const { OWN_HEADER } = load("core/http");
 
 const library = new URL("../../ui5/src/ui5/odata/vault", import.meta.url).href;
 /** The vaults' windows by the vault's id */

@@ -50,8 +50,12 @@ expanded rows. An `Image` bound to `{image}` then shows them offline too.
 Start the vault before your component, in an init module:
 
 ```html
-<script id="sap-ui-bootstrap" ... data-sap-ui-on-init="module:my/app/init"></script>
+<script id="sap-ui-bootstrap" ... data-sap-ui-libs="sap.m,ui5.odata.vault"
+	data-sap-ui-on-init="module:my/app/init"></script>
 ```
+
+With the library in `data-sap-ui-libs`, a built app loads it as one file. Build with
+`ui5 build --include-dependency ui5.odata.vault`, so that it is part of the result.
 
 ```js
 // init.js
@@ -212,7 +216,7 @@ Not yet: services with a discard action of their own (RAP). They get an error of
 
 ### Where the data is
 
-In a store, a small object with `all`, `write` and `close` (see [memory.js](src/vault/store/memory.js)):
+In a store, a small object with `all`, `write` and `close` (see [memory.js](ui5/src/ui5/odata/vault/core/store/memory.js)):
 
 | Store | |
 |---|---|

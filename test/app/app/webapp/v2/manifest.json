@@ -1,7 +1,7 @@
 {
 	"_version": "2.0.0",
 	"sap.app": {
-		"id": "shop.v2",
+		"id": "shop.orders.v2",
 		"type": "application",
 		"title": "{{appTitle}}",
 		"i18n": {
@@ -50,7 +50,7 @@
 			"i18n": {
 				"type": "sap.ui.model.resource.ResourceModel",
 				"settings": {
-					"bundleName": "shop.v2.i18n.i18n",
+					"bundleName": "shop.orders.v2.i18n.i18n",
 					"supportedLocales": [
 						""
 					],
@@ -67,7 +67,7 @@
 			}
 		},
 		"rootView": {
-			"viewName": "shop.v2.view.App",
+			"viewName": "shop.orders.v2.view.App",
 			"type": "XML",
 			"id": "app"
 		},
@@ -76,7 +76,7 @@
 				"routerClass": "sap.m.routing.Router",
 				"type": "View",
 				"viewType": "XML",
-				"path": "shop.v2.view",
+				"path": "shop.orders.v2.view",
 				"controlId": "pages",
 				"controlAggregation": "pages",
 				"bypassed": {

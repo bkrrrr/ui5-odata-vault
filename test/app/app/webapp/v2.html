@@ -6,12 +6,12 @@
 	<title>Shop (OData V2)</title>
 	<script id="sap-ui-bootstrap" src="/resources/sap-ui-core.js"
 		data-sap-ui-async="true" data-sap-ui-compat-version="edge" data-sap-ui-theme="sap_horizon" data-sap-ui-language="en"
-		data-sap-ui-libs="sap.m"
-		data-sap-ui-resource-roots='{ "shop.v2": "./v2/" }'
-		data-sap-ui-on-init="module:shop/v2/init"></script>
+		data-sap-ui-libs="sap.m,ui5.odata.vault"
+		data-sap-ui-resource-roots='{ "shop.orders": "./" }'
+		data-sap-ui-on-init="module:shop/orders/v2/init"></script>
 </head>
 <body class="sapUiBody" id="content">
-	<div data-sap-ui-component data-name="shop.v2" data-id="container" data-height="100%"
+	<div data-sap-ui-component data-name="shop.orders.v2" data-id="container" data-height="100%"
 		data-settings='{ "id": "v2" }'></div>
 </body>
 </html>

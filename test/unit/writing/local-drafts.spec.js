@@ -1,6 +1,6 @@
 // Edit, change, save and discard without the server: the draft is on the device, and what was saved is sent later.
 import { expect, test } from "@playwright/test";
-import { memoryStore } from "../../../src/vault/index.js";
+import { memoryStore } from "../core.js";
 import { openVault } from "../vault.js";
 
 const DRAFTS = "/odata/v4/drafts/";

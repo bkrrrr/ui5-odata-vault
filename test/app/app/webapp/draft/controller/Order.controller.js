@@ -4,7 +4,7 @@ sap.ui.define(["sap/m/MessageBox", "sap/ui/core/mvc/Controller"], (MessageBox, C
 
 	const SERVICE = "DraftService";
 
-	return Controller.extend("shop.draft.controller.Order", {
+	return Controller.extend("shop.orders.draft.controller.Order", {
 		onInit() {
 			this._router = this.getOwnerComponent().getRouter();
 			this._router.getRoute("order").attachPatternMatched((event) => {
