@@ -59,6 +59,24 @@ function resultOf(url, { app, dataSource, localUri, version, metadata, annotatio
 	return { ...known, version: meta.version, ...rows, personal: personalOf(meta, rows.sets) };
 }
 
+const declaredServices = (dataSources) => Object.entries(dataSources)
+	.filter(([, { uri, type }]) => uri && isOData(type))
+	.map(([dataSource, { uri, settings: { localUri = null, odataVersion = null, annotations = [] } = {} }]) => (
+		{ dataSource, uri, localUri, version: odataVersion, annotations }));
+const annotationFiles = (dataSources, names) => names.map((name) => [name, dataSources[name]])
+	.filter(([, source]) => source?.type === "ODataAnnotation");
+
+/**
+ * @typedef {object} Exchange
+ * @property {string} method
+ * @property {string} url
+ * @property {number} status
+ * @property {string | null} [requestType]
+ * @property {string | null} [body]
+ * @property {string | null} [responseType]
+ * @property {string | null} [response]
+ */
+
 export class DataCollector {
 	constructor() {
 		/**
@@ -77,12 +95,11 @@ export class DataCollector {
 	 */
 	manifest(url, manifest) {
 		const { id: app = null, dataSources = {} } = manifest?.["sap.app"] ?? {};
-		for (const [dataSource, source] of Object.entries(dataSources).filter(([, { uri, type }]) => uri && isOData(type))) {
-			const { localUri = null, odataVersion: version = null, annotations = [] } = source.settings ?? {};
+		for (const { uri, annotations, ...info } of declaredServices(dataSources)) {
 			// the launchpad loads every tile's manifest: the first app that declares a service keeps it
-			const service = this.#serviceAt(new URL(source.uri, url).href, { app, dataSource, localUri, version });
-			for (const name of annotations.filter((a) => dataSources[a]?.type === "ODataAnnotation")) {
-				service.annotationUrls.set(bare(new URL(dataSources[name].uri, url).href), name);
+			const service = this.#serviceAt(new URL(uri, url).href, { app, ...info });
+			for (const [name, file] of annotationFiles(dataSources, annotations)) {
+				service.annotationUrls.set(bare(new URL(file.uri, url).href), name);
 			}
 		}
 	}
@@ -113,8 +130,7 @@ export class DataCollector {
 
 	/**
 	 * One HTTP exchange of the page. Exchanges of no known service are ignored, except annotation files.
-	 * @param {{ method: string, url: string, status: number, requestType?: string | null, body?: string | null,
-	 *   responseType?: string | null, response?: string | null }} exchange
+	 * @param {Exchange} exchange
 	 */
 	exchange(exchange) {
 		const { url, status, response } = exchange;
@@ -126,6 +142,7 @@ export class DataCollector {
 		if (found && status < 300 && response != null) this.#keep(found, exchange);
 	}
 
+	/** @param {any} found @param {Exchange} exchange */
 	#keep({ service, root, path }, { method, status, requestType, body, responseType, response }) {
 		const resource = bare(path);
 		if (resource === "$metadata") service.metadata ??= response;

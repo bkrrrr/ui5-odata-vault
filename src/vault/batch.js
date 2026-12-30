@@ -31,10 +31,11 @@ export function batchRequests(contentType, body) {
 	return parseMultipart(contentType, body).map((part) => (part.parts ? part.parts.map(toRequest) : toRequest(part)));
 }
 
-function part(boundary, answer, id) {
-	const headers = Object.entries(answer.headers).map(([name, value]) => `${name}: ${value}\r\n`).join("");
-	return `--${boundary}\r\nContent-Type: application/http\r\nContent-Transfer-Encoding: binary\r\n${id ? `Content-ID: ${id}\r\n` : ""}\r\n`
-		+ `HTTP/1.1 ${answer.status} ${TEXTS[answer.status] ?? ""}\r\n${headers}\r\n${answer.body}\r\n`;
+function answerPart(boundary, answer, id) {
+	const linesOf = (headers) => Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`).join("");
+	const own = { "Content-Type": "application/http", "Content-Transfer-Encoding": "binary", ...id && { "Content-ID": id } };
+	return `--${boundary}\r\n${linesOf(own)}\r\n`
+		+ `HTTP/1.1 ${answer.status} ${TEXTS[answer.status] ?? ""}\r\n${linesOf(answer.headers)}\r\n${answer.body}\r\n`;
 }
 
 /**
@@ -45,10 +46,10 @@ function part(boundary, answer, id) {
 export function batchAnswer(answers) {
 	const boundary = `vault_${Date.now().toString(36)}_${++batches}`;
 	const parts = answers.map((a, i) => {
-		if (!Array.isArray(a)) return part(boundary, a);
+		if (!Array.isArray(a)) return answerPart(boundary, a);
 		const inner = `${boundary}_${i}`;
 		return `--${boundary}\r\nContent-Type: multipart/mixed;boundary=${inner}\r\n\r\n`
-			+ `${a.map((one) => part(inner, one.answer, one.id)).join("")}--${inner}--\r\n`;
+			+ `${a.map((one) => answerPart(inner, one.answer, one.id)).join("")}--${inner}--\r\n`;
 	});
 	return {
 		status: 200,

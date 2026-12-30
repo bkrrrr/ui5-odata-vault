@@ -56,6 +56,20 @@ function mergeRows(existing, recorded, keys, unsureOf) {
 	return { rows: [...rows.values()], added, updated };
 }
 
+/** The entity sets' files that change, and what is new in them */
+function rowFiles({ metadata, afterChange = [], sets: recorded }, dataPath, read) {
+	const meta = metadata && parseMetadata(metadata), files = {}, sets = {};
+	// fields first read after the recording changed the entity: never over a value that is there
+	const late = new Map(afterChange.map(({ set, key, fields }) => [`${set} ${key}`, new Set(fields)]));
+	for (const [set, list] of Object.entries(recorded)) {
+		const path = join(dataPath, `${set}.json`), keys = meta?.sets[set]?.keys ?? [], old = read(path);
+		const { rows, added, updated } = mergeRows(rowsIn(old), list, keys, (key) => late.get(`${set} ${key}`));
+		if (added || updated || old == null) files[path] = text(rows);
+		sets[set] = { added, updated, total: rows.length };
+	}
+	return { files, sets };
+}
+
 /** What the actions did, for the mock server: <set>.js (bound) or EntityContainer.js */
 function actionFiles(actions, dataPath, esm) {
 	const useful = actions.filter(({ effects }) => Object.keys(effects).length);
@@ -73,23 +87,13 @@ function actionFiles(actions, dataPath, esm) {
  * @returns {MockFileChanges}
  */
 export function mockFiles(service, { metadataPath, dataPath, read = () => null, esm = false }) {
-	const { metadata, afterChange = [], actions = [] } = service, sets = {};
-	const files = changedOf(documentsOf(service, metadataPath), read), isThere = (path) => read(path) != null;
-	const meta = metadata && parseMetadata(metadata);
-	// fields first read after the recording changed the entity: never over a value that is there
-	const late = new Map(afterChange.map(({ set, key, fields }) => [`${set} ${key}`, new Set(fields)]));
-	for (const [set, recorded] of Object.entries(service.sets)) {
-		const path = join(dataPath, `${set}.json`), keys = meta?.sets[set]?.keys ?? [];
-		const merged = mergeRows(rowsIn(read(path)), recorded, keys, (key) => late.get(`${set} ${key}`));
-		const { rows, added, updated } = merged;
-		if (added || updated || !isThere(path)) files[path] = text(rows);
-		sets[set] = { added, updated, total: rows.length };
-	}
+	const isThere = (path) => read(path) != null, documents = changedOf(documentsOf(service, metadataPath), read);
+	const rows = rowFiles(service, dataPath, read);
 	const [kept, missing] = [true, false].map((there) => (
-		Object.entries(actionFiles(actions, dataPath, esm)).filter(([path]) => isThere(path) === there)));
+		Object.entries(actionFiles(service.actions ?? [], dataPath, esm)).filter(([path]) => isThere(path) === there)));
 	return {
-		files: { ...files, ...Object.fromEntries(missing) }, sets,
-		metadataDiffers: metadataPath in files && isThere(metadataPath), kept: kept.map(([path]) => path)
+		files: { ...documents, ...rows.files, ...Object.fromEntries(missing) }, sets: rows.sets,
+		metadataDiffers: metadataPath in documents && isThere(metadataPath), kept: kept.map(([path]) => path)
 	};
 }
 

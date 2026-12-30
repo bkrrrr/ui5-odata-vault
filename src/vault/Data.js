@@ -142,26 +142,23 @@ export class Data {
 	 */
 	related(set, row, name) {
 		if (name === "SiblingEntity" && isDraftSet(this.info(set))) return this.#sibling(set, row);
-		const nav = this.navigation(set, name);
-		const links = this.get(set, this.keyOf(set, row))?.links[name];
-		if (nav.join) {
-			const values = nav.join.map(([own]) => row[own]);
-			if (values.some((v) => v == null)) return [];
-			const found = this.#index(nav.set, nav.join.map(([, other]) => other)).get(JSON.stringify(values)) ?? [];
-			const toDrafts = isDraftSet(this.info(nav.set)), fromDrafts = isDraftSet(this.info(set));
-			// what has no drafts itself belongs to the saved rows
-			const rows = toDrafts && !fromDrafts ? found.filter((r) => r.IsActiveEntity) : found;
-			const complete = this.isComplete(nav.set, fromDrafts && row.IsActiveEntity === false);
-			if (!links && !complete && (nav.many || !rows.length)) {
-				throw notStored(`${set}/${name}. Fetch ${set} with $expand=${name}`);
-			}
-			return rows;
-		}
-		if (links === null) {
-			throw notStored(`${set}/${name} of a changed record. Only the server knows what belongs to it now`);
-		}
-		if (!links) throw notStored(`${set}/${name}. Fetch ${set} with $expand=${name}`);
-		return links.map((key) => this.get(nav.set, key)?.row).filter(Boolean);
+		const nav = this.navigation(set, name), links = this.get(set, this.keyOf(set, row))?.links[name];
+		if (nav.join) return this.#joined(set, row, { ...nav, name, isKnown: !!links });
+		if (links) return links.map((key) => this.get(nav.set, key)?.row).filter(Boolean);
+		throw links === null ? notStored(`${set}/${name} of a changed record. Only the server knows what belongs to it now`)
+			: notStored(`${set}/${name}. Fetch ${set} with $expand=${name}`);
+	}
+
+	#joined(set, row, { name, set: target, many, join, isKnown }) {
+		const values = join.map(([own]) => row[own]);
+		if (values.some((v) => v == null)) return [];
+		const found = this.#index(target, join.map(([, other]) => other)).get(JSON.stringify(values)) ?? [];
+		const toDrafts = isDraftSet(this.info(target)), fromDrafts = isDraftSet(this.info(set));
+		// what has no drafts itself belongs to the saved rows
+		const rows = toDrafts && !fromDrafts ? found.filter((r) => r.IsActiveEntity) : found;
+		const isComplete = isKnown || this.isComplete(target, fromDrafts && row.IsActiveEntity === false);
+		if (!isComplete && (many || !rows.length)) throw notStored(`${set}/${name}. Fetch ${set} with $expand=${name}`);
+		return rows;
 	}
 
 	/** The draft of a saved row, or the saved row of a draft: servers may leave it out of an $expand */

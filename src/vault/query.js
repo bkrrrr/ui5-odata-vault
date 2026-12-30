@@ -3,9 +3,29 @@
 
 import { ODataError } from "./errors.js";
 import { parseFilter } from "./filter.js";
-import { linkOf } from "./media.js";
+import { filesOf, linkOf } from "./media.js";
 import { count, parseExpand, parseOrderby, parseSearch, split } from "./options.js";
 import { compareForSort } from "./values.js";
+
+function search(rows, text, properties) {
+	const terms = parseSearch(text), fields = Object.keys(properties).filter((p) => properties[p] === "Edm.String");
+	return rows.filter((row) => terms.every((term) => fields.some((f) => row[f]?.toLowerCase().includes(term))));
+}
+
+/** The key comes last, so the order is the same each time and pages do not overlap */
+function sort(data, set, rows, orderby) {
+	const byKey = data.info(set).keys.map((k) => ({ path: [k], descending: false }));
+	const order = [...parseOrderby(orderby), ...byKey].map((o) => ({ ...o, type: data.typeOf(set, o.path) }));
+	const compareBy = (a, b) => {
+		for (const [i, { type, descending }] of order.entries()) {
+			const result = compareForSort(a[i], b[i], type);
+			if (result) return descending ? -result : result;
+		}
+		return 0;
+	};
+	return rows.map((row) => ({ row, by: order.map(({ path }) => data.read(set, row, path)) }))
+		.sort((a, b) => compareBy(a.by, b.by)).map(({ row }) => row);
+}
 
 /**
  * @param {import("./Data.js").Data} data
@@ -15,59 +35,42 @@ import { compareForSort } from "./values.js";
  * @returns {{ value: object[], count: number | null }}
  */
 export function queryList(data, set, rows, options) {
-	const { keys, properties } = data.info(set);
-	let result = rows;
-	if (options.$filter) result = result.filter(parseFilter(options.$filter, set, data));
-	if (options.$search) {
-		const terms = parseSearch(options.$search);
-		const texts = Object.keys(properties).filter((p) => properties[p] === "Edm.String");
-		result = result.filter((row) => terms.every((t) => texts.some((p) => row[p]?.toLowerCase().includes(t))));
-	}
-	const total = options.$count === "true" ? result.length : null;
-	// the key comes last, so the order is the same each time and pages do not overlap
-	const order = [...parseOrderby(options.$orderby), ...keys.map((k) => ({ path: [k], descending: false }))]
-		.map((o) => ({ ...o, type: data.typeOf(set, o.path) }));
-	result = result.map((row) => ({ row, by: order.map((o) => data.read(set, row, o.path)) }))
-		.sort((a, b) => {
-			for (const [i, o] of order.entries()) {
-				const c = compareForSort(a.by[i], b.by[i], o.type);
-				if (c) return o.descending ? -c : c;
-			}
-			return 0;
-		})
-		.map(({ row }) => row);
-	const skip = count(options, "$skip") ?? 0, top = count(options, "$top");
-	result = result.slice(skip, top === null ? undefined : skip + top);
-	return { value: result.map((row) => queryOne(data, set, row, options)), count: total };
+	const { properties } = data.info(set);
+	const filtered = options.$filter ? rows.filter(parseFilter(options.$filter, set, data)) : rows;
+	const found = options.$search ? search(filtered, options.$search, properties) : filtered;
+	const skip = count(options, "$skip") ?? 0, top = count(options, "$top") ?? Infinity;
+	const page = sort(data, set, found, options.$orderby).slice(skip, skip + top);
+	return { value: page.map((row) => queryOne(data, set, row, options)), count: options.$count === "true" ? found.length : null };
 }
 
-/** One row with $expand and $select. The key is always there, as on most servers. */
-export function queryOne(data, set, row, options) {
-	const { keys, properties, navigation } = data.info(set);
-	const selected = split(options.$select ?? "*", ",");
-	const wrong = selected.find((s) => s !== "*" && !(s.split("/")[0] in properties) && !(s in navigation));
+/** The fields of $select; the key is always there, as on most servers. null: all */
+function selectedFields({ keys, properties, navigation }, set, text = "*") {
+	const names = split(text, ",");
+	const wrong = names.find((n) => n !== "*" && !(n.split("/")[0] in properties) && !(n in navigation));
 	if (wrong) throw new ODataError(400, `${set} has no property "${wrong}"`);
-	const all = selected.includes("*");
-	const fields = new Set([...keys, ...selected.map((s) => s.split("/")[0])]);
-	const out = Object.fromEntries(Object.entries(row).filter(([f]) => (all || f.startsWith("@") || fields.has(f))
-		&& properties[f] !== "Edm.Stream"));
-	for (const name of Object.keys(properties)) {
-		if (properties[name] !== "Edm.Stream" || !(all || fields.has(name))) continue;
+	return names.includes("*") ? null : new Set([...keys, ...names.map((n) => n.split("/")[0])]);
+}
+
+/** A file is only named, with an address UI5 shows instead of the server's */
+function fileLinks(data, set, row, fields) {
+	return Object.assign({}, ...filesOf(data.info(set)).filter((name) => !fields || fields.has(name)).map((name) => {
 		const medium = data.medium(set, row, name);
-		if (!medium) continue;
-		out[`${name}@odata.mediaContentType`] = medium.type;
-		out[`${name}@odata.mediaReadLink`] = linkOf(medium); // UI5 shows it instead of the server's address
-	}
-	for (const { name, options: inner } of parseExpand(options.$expand)) {
-		const nav = data.navigation(set, name);
-		const rows = data.related(set, row, name);
-		if (nav.many) {
-			const list = queryList(data, nav.set, rows, inner);
-			if (list.count !== null) out[`${name}@odata.count`] = list.count;
-			out[name] = list.value;
-		} else {
-			out[name] = rows.length ? queryOne(data, nav.set, rows[0], inner) : null;
-		}
-	}
-	return out;
+		return medium && { [`${name}@odata.mediaContentType`]: medium.type, [`${name}@odata.mediaReadLink`]: linkOf(medium) };
+	}));
+}
+
+function expand(data, set, row, { name, options }) {
+	const nav = data.navigation(set, name), rows = data.related(set, row, name);
+	if (!nav.many) return { [name]: rows.length ? queryOne(data, nav.set, rows[0], options) : null };
+	const list = queryList(data, nav.set, rows, options);
+	return { ...list.count === null ? {} : { [`${name}@odata.count`]: list.count }, [name]: list.value };
+}
+
+/** One row with $expand and $select */
+export function queryOne(data, set, row, options) {
+	const info = data.info(set), fields = selectedFields(info, set, options.$select);
+	const own = Object.entries(row).filter(([f]) => (
+		info.properties[f] !== "Edm.Stream" && (!fields || f.startsWith("@") || fields.has(f))));
+	return Object.assign(Object.fromEntries(own), fileLinks(data, set, row, fields),
+		...parseExpand(options.$expand).map((item) => expand(data, set, row, item)));
 }

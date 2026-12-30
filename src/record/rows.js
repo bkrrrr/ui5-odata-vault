@@ -74,7 +74,10 @@ function keyInQuery(meta, set, path) {
 	return meta.sets[set].keys.map((k) => plain(query.get(k) ?? undefined));
 }
 
-/** The action of a request, and the entity it is called on @returns {{ name: string, set: string, key: any[] } | null} */
+/**
+ * The action of a request, and the entity it is called on.
+ * @returns {{ name: string, set: string, key: any[] } | null}
+ */
 function calledAction(meta, steps, path) {
 	const [first] = steps, last = steps.at(-1);
 	if (meta.version === "4.0" && steps.length >= 2 && last.name.includes(".")) {
@@ -89,6 +92,8 @@ const effectsOf = (before, after) => Object.fromEntries(Object.entries(after)
 	.filter(([f, v]) => f in before && !same(before[f], v)));
 /** What was the same each time */
 const common = (a, b) => Object.fromEntries(Object.entries(a).filter(([f, v]) => f in b && same(b[f], v)));
+
+const objectsIn = (json) => listOf(json).filter((row) => row !== null && typeof row === "object");
 
 class RowCollector {
 	#meta;
@@ -114,8 +119,8 @@ class RowCollector {
 		const json = parse(response), set = json && targetSet(this.#meta, steps, json);
 		if (!set) return;
 		const fixed = isRead ? fixedFields(path) : {};
-		for (const raw of listOf(json).filter((r) => r !== null && typeof r === "object")) {
-			const own = this.#meta.setOfType[raw.__metadata?.type] ?? set;
+		for (const raw of objectsIn(json)) {
+			const own = this.#setOf(raw) ?? set;
 			this.#add(own, raw, { isRead, fixed: own === set ? fixed : {} });
 			if (!isRead) this.#changed.add(idOf(own, this.#keyOf(own, raw)));
 		}
@@ -129,6 +134,11 @@ class RowCollector {
 			return { set: id.slice(0, at), key: id.slice(at + 1), fields: [...fields] };
 		});
 		return { sets, afterChange, actions: [...this.#actions.values()] };
+	}
+
+	/** V2 rows say what they are */
+	#setOf(raw) {
+		return this.#meta.setOfType[raw.__metadata?.type];
 	}
 
 	#keyOf(set, row) {

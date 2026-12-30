@@ -1,7 +1,8 @@
 // What the changes of a group are as requests to UI5's models.
 
 import { filesOf } from "../media.js";
-import { draftKey, entityPath } from "./path.js";
+import { keyAs } from "../saved.js";
+import { entityPath } from "./path.js";
 
 /**
  * @typedef {import("../changes.js").Change} Change
@@ -21,16 +22,13 @@ const SERVER_FIELDS = new Set(["HasActiveEntity", "HasDraftEntity", "DraftMessag
 /** A draft is one person's: its version does not matter */
 const ANY_VERSION = "*";
 
-const newChildren = (changes, { set, key }) => changes.list.filter((c) => (
-	c.kind === "create" && c.parent?.set === set && c.parent.key === key));
-
 /**
  * A new row takes its own new rows along.
  * @param {(body: any, change: Change) => any} [map]
  */
 function newBody(changes, change, map = (body) => body) {
 	const body = map({ ...change.body }, change);
-	for (const child of newChildren(changes, change)) {
+	for (const child of changes.childrenOf(change).filter((c) => c.kind === "create")) {
 		(body[child.parent.nav] ??= []).push(newBody(changes, child, map));
 	}
 	return body;
@@ -82,7 +80,7 @@ function lostRow(data, { set, before, body }) {
 
 /** What is said about a draft's row in all requests */
 function draftRow(data, change) {
-	const { set } = change, key = draftKey(data, change);
+	const { set } = change, key = keyAs(data, change, false);
 	return { set, path: entityPath(data, set, key), row: data.keyFields(set, key), etag: ANY_VERSION };
 }
 
@@ -90,7 +88,7 @@ function draftRow(data, change) {
 function draftRequest(data, changes, change) {
 	const { set, kind, parent } = change, isThere = !!data.get(set, change.key);
 	const create = (body) => {
-		const path = `${entityPath(data, parent.set, draftKey(data, parent))}/${parent.nav}`;
+		const path = `${entityPath(data, parent.set, keyAs(data, parent, false))}/${parent.nav}`;
 		return { kind: /** @type {const} */ ("create"), set, path, body };
 	};
 	if (kind === "create") return create(newBody(changes, change, (body, c) => draftBody(data, body, c)));
@@ -111,11 +109,12 @@ export function draftRequests(data, changes, root) {
 export const newDraftRequest = (data, changes, { set, ...root }) => (
 	{ kind: "create", set, path: set, body: newBody(changes, { set, ...root }, (body, c) => draftBody(data, body, c)) });
 
-/** @returns {ChangeRequest} */
-export const editRequest = (data, { set, key, etag, before }) => ({
-	kind: "action", set, path: entityPath(data, set, key), etag, row: { ...data.keyFields(set, key), ...before?.row },
-	action: data.info(set).draft.edit, parameters: { PreserveChanges: true }
-});
+/** @param {Change} root @returns {ChangeRequest} */
+export function editRequest(data, root) {
+	const { set, key, etag, before } = root, row = { ...data.keyFields(set, key), ...before?.row };
+	return { kind: "action", set, path: entityPath(data, set, key), etag, row,
+		action: data.info(set).draft.edit, parameters: { PreserveChanges: true } };
+}
 
 /** @returns {ChangeRequest} */
 export const activateRequest = (data, root) => (
@@ -127,5 +126,5 @@ export const discardRequest = (data, root) => ({ kind: "delete", ...draftRow(dat
 /** The files of a record and its items: where they go in its draft */
 export function draftFiles(data, changes, root) {
 	return [root, ...changes.inside(root)].flatMap((c) => filesOf(data.info(c.set)).filter((f) => c.body[f])
-		.map((field) => ({ path: `${entityPath(data, c.set, draftKey(data, c))}/${field}`, medium: c.body[field] })));
+		.map((field) => ({ path: `${entityPath(data, c.set, keyAs(data, c, false))}/${field}`, medium: c.body[field] })));
 }

@@ -41,10 +41,11 @@ const isPersonal = (element, qualify) => childrenOf(element, "Annotation")
 
 function readType(element, qualify) {
 	const [key] = childrenOf(element, "Key"), properties = childrenOf(element, "Property");
+	const isPersonalData = (p) => PERSONAL_SEMANTICS.has(p.attrs.semantics) || isPersonal(p, qualify);
 	return {
 		keys: key ? childrenOf(key, "PropertyRef").map(nameOf) : null,
 		properties: byName(properties, ({ attrs }) => attrs.Type),
-		personal: properties.filter((p) => PERSONAL_SEMANTICS.has(p.attrs.semantics) || isPersonal(p, qualify)).map(nameOf),
+		personal: properties.filter(isPersonalData).map(nameOf),
 		nav: childrenOf(element, "NavigationProperty").map(({ attrs: { Name, Type = "", Relationship, ToRole } }) => ({
 			name: Name, type: Type && qualify(strip(Type)), many: Type.startsWith("Collection("),
 			relationship: Relationship && qualify(Relationship), toRole: ToRole
@@ -88,14 +89,15 @@ function readAssociations({ schemas, containers, qualify }) {
 	return { types, sets };
 }
 
-function navigationOf(document, { element, nav }, setOfType) {
+/** Where a navigation leads: the named set, or that of the type */
+function navigationOf(document, element, nav) {
 	if (document.version === "4.0") {
 		const binding = childrenOf(element, "NavigationPropertyBinding").find(({ attrs }) => attrs.Path === nav.name);
-		return { set: binding?.attrs.Target.split("/").at(-1) ?? setOfType[nav.type] ?? null, many: nav.many };
+		return { set: binding?.attrs.Target.split("/").at(-1), type: nav.type, many: nav.many };
 	}
 	const { types, sets } = document.associations;
 	const { type, many = false } = types.get(nav.relationship)?.[nav.toRole] ?? {};
-	return { set: sets.get(nav.relationship)?.[nav.toRole] ?? setOfType[type] ?? null, many };
+	return { set: sets.get(nav.relationship)?.[nav.toRole], type, many };
 }
 
 function readSets(document) {
@@ -105,7 +107,10 @@ function readSets(document) {
 	const setOfType = Object.fromEntries(elements.toReversed().map((element) => [typeOf(element), nameOf(element)]));
 	const sets = byName(elements, (element) => {
 		const { nav: navs, ...type } = withBase(types, typeOf(element));
-		const navigation = navs.map((nav) => [nav.name, navigationOf(document, { element, nav }, setOfType)]);
+		const navigation = navs.map((nav) => {
+			const { set, type: target, many } = navigationOf(document, element, nav);
+			return [nav.name, { set: set ?? setOfType[target] ?? null, many }];
+		});
 		return { type: typeOf(element), ...type, navigation: Object.fromEntries(navigation) };
 	});
 	return { sets, setOfType };

@@ -96,10 +96,10 @@ export class Sync {
 	}
 
 	#next() {
-		const groups = Map.groupBy(this.#changes.list, (c) => c.group);
-		return [...groups.values()].find((group) => !this.#tried.has(group[0].group)
-			&& group.every((c) => c.state === "pending" || c.state === "sending")
-			&& !waitsFor(this.#data, this.#changes, group).length);
+		const { list } = this.#changes, ids = new Set(list.map((c) => c.group));
+		return [...ids].filter((id) => !this.#tried.has(id)).map((id) => list.filter((c) => c.group === id))
+			.find((group) => group.every((c) => c.state === "pending" || c.state === "sending")
+				&& !waitsFor(this.#data, this.#changes, group).length);
 	}
 
 	/** Whether a group may go out. One that was on its way before may have arrived */
@@ -138,10 +138,10 @@ export class Sync {
 
 	/** @returns {Promise<Result & { etag?: string | null }>} */
 	async #transmit(group) {
-		const root = draftOf(group);
+		const root = draftOf(group), service = { data: this.#data, changes: this.#changes };
 		try {
 			if (group[0].kind === "upload") return await this.#sendFile(group[0]);
-			if (root) return await sendDraft(this.#server, this.#data, this.#changes, root, this.#save);
+			if (root) return await sendDraft(this.#server, service, root, this.#save);
 			return await this.#server.send(requestsOf(this.#data, this.#changes, group));
 		} catch (error) {
 			if (!(error instanceof ODataError)) throw error;
