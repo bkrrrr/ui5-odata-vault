@@ -46,6 +46,7 @@
 				"sap.m": {},
 				"sap.ui.layout": {},
 				"sap.tnt": {},
+				"sap.ui.unified": {},
 				"ui5.odata.vault": {},
 				"sap.f": {}
 			}

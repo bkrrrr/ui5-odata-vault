@@ -174,8 +174,22 @@ const { sent, open } = await vault.sync();
 - **Images and files** (V4) named in `media`: a control bound to the field gets a `data:` link, and `GET Products(1)/image` the
   file. One that was not loaded is an error, not an empty image. A file is only loaded again when the ETag of its row
   has changed; without ETags, each time. If the server refuses one, the console says so and the rest is kept
+- **Uploads** (V4): `PUT Products(1)/image` with the file, and `DELETE` to remove it, as a `FileUploader` with
+  `httpRequestMethod="Put"`, `sendXHR="true"` and `useMultipart="false"` does. See [Uploads](#uploads)
 - Anything else, for example `$apply`, functions and actions, gets an error that names it, never a wrong result
 - Text is sorted by character code, as most databases do. A server with a language's own order sorts differently
+
+### Uploads
+
+A photo that is taken offline is shown at once and waits on the device like any other change. Refresh the binding after the
+upload, as with a server.
+
+- It is sent as it is, in a request of its own, after the record's other changes. Of several for one field only the last is sent.
+- If the record changed on the server meanwhile, it is a conflict for the person to decide. Without ETags nobody can notice.
+- In a draft it belongs to the draft, and is sent when the person has saved it.
+- **Files of a draft's items** go to the server inside the record, as text in base64, because CAP takes them only so. CAP
+  refuses more than 100 KB there, and the change is then marked as refused. For photos of items raise its limit:
+  `"cds": { "server": { "body_parser": { "limit": "50mb" } } }`. The record's own files have no such limit.
 
 ### Drafts on the device
 
@@ -216,9 +230,10 @@ The SQLite plugin can encrypt: give it a secret, then `store: sqliteStore("my-ap
 
 ### Good to know
 
-- Not possible offline: file uploads, files of V2 services, `PUT`, links to other records (`@odata.bind`, `$links`). Apps made with Fiori elements are not tested.
+- Not possible offline: files of V2 services, uploads as a form or as base64 in JSON, `PUT` of records, links to other records (`@odata.bind`, `$links`). Apps made with Fiori elements are not tested.
 - All stored rows are held in memory, files too. Thousands of rows are fine; do not fetch a whole system. Keep small
-  images, not original photos: each file is a request of its own, and takes a third more space than on the server.
+  images, not original photos: each file is a request of its own, and takes a third more space than on the server. The same
+  goes for photos that wait to be sent: make them smaller before the upload.
 - A page whose Content Security Policy limits images must allow `img-src data:`.
 - The vault keeps data, not the app. To start without a server, the app's own files must be on the device: packaged
   with it, or kept by a service worker.

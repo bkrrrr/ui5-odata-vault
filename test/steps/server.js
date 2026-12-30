@@ -53,6 +53,28 @@ Then("the server has no order {int}", async ({ request }, number) => {
 	expect(await order(request, number)).toBeUndefined();
 });
 
+const BLACK = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><rect width="2" height="2"/></svg>';
+
+When("I will choose a black image", ({ page }) => {
+	page.once("filechooser", (chooser) => chooser.setFiles({ name: "black.svg", mimeType: "image/svg+xml", buffer: Buffer.from(BLACK) }));
+});
+
+Then("the server has a black image for {string}", async ({ request }, product) => {
+	expect(await (await request.get(`/odata/v4/stock/Stock('${product}')/image`)).text()).toBe(BLACK);
+});
+
+Then("the image in the row {string} is black", async ({ page }, name) => {
+	const image = page.getByRole("row", { name }).getByRole("img");
+	await expect(image).toHaveJSProperty("complete", true);
+	const corner = await image.evaluate(async (img) => {
+		await img.decode();
+		const context = img.ownerDocument.createElement("canvas").getContext("2d");
+		context.drawImage(img, 0, 0, 10, 10);
+		return [...context.getImageData(0, 0, 1, 1).data];
+	});
+	expect(corner).toEqual([0, 0, 0, 255]); // the others are circles
+});
+
 Then("the image in the row {string} is loaded", async ({ page }, name) => {
 	const image = page.getByRole("row", { name }).getByRole("img");
 	await expect(image).toBeVisible();
