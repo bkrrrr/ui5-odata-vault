@@ -42,6 +42,9 @@ and say what to keep, per data source and entity set:
 shows together with the rows: what was never loaded cannot be shown offline. The app then gets an error that names it, not
 an empty list.
 
+Images and other files (V4, `Edm.Stream`) are loaded if you name them: `"media": ["image"]`, or `["items/photo"]` for
+expanded rows. An `Image` bound to `{image}` then shows them offline too.
+
 Start the vault before your component, in an init module:
 
 ```html
@@ -164,6 +167,9 @@ const { sent, open } = await vault.sync();
 - **What belongs to a changed record:** if the service does not say which fields connect two sets, only the server knows,
   so after a change the app gets an error for that navigation until the next sync. For a choice that depends on a
   field, like the products a customer may order, keep the whole set and filter it: `Assortment?$filter=customer eq 2`
+- **Images and files** (V4) named in `media`: a control bound to the field gets a `data:` link, and `GET Products(1)/image` the
+  file. One that was not loaded is an error, not an empty image. A file is only loaded again when the ETag of its row
+  has changed; without ETags, each time. If the server refuses one, the console says so and the rest is kept
 - Anything else, for example `$apply`, functions and actions, gets an error that names it, never a wrong result
 - Text is sorted by character code, as most databases do. A server with a language's own order sorts differently
 
@@ -185,8 +191,10 @@ The SQLite plugin can encrypt: give it a secret, then `store: sqliteStore("my-ap
 
 ### Good to know
 
-- Not possible offline: file uploads, `PUT`, links to other records (`@odata.bind`, `$links`), and Fiori elements' drafts.
-- All stored rows are held in memory. Thousands are fine; do not fetch a whole system.
+- Not possible offline: file uploads, files of V2 services, `PUT`, links to other records (`@odata.bind`, `$links`), and Fiori elements' drafts.
+- All stored rows are held in memory, files too. Thousands of rows are fine; do not fetch a whole system. Keep small
+  images, not original photos: each file is a request of its own, and takes a third more space than on the server.
+- A page whose Content Security Policy limits images must allow `img-src data:`.
 - The vault keeps data, not the app. To start without a server, the app's own files must be on the device: packaged
   with it, or kept by a service worker.
 - Changes are sent only while the app is open.

@@ -37,6 +37,20 @@ entity Stock {
   key product   : String @title: 'Product';
       warehouse : String @title: 'Warehouse';
       amount    : Integer @title: 'Amount';
+      image     : LargeBinary @title: 'Image' @Core.MediaType: 'image/svg+xml';
+}
+
+entity Products : cuid, managed {
+  name      : String;
+  image     : LargeBinary @Core.MediaType: imageType;
+  imageType : String      @Core.IsMediaType;
+  parts     : Composition of many Parts on parts.product = $self;
+}
+
+// no ETag
+entity Parts : cuid {
+  product : Association to Products;
+  photo   : LargeBinary @Core.MediaType: 'image/png';
 }
 
 entity Notes {

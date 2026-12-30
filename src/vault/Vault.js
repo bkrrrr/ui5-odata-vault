@@ -15,8 +15,9 @@ import { v2 } from "./dialect/v2.js";
 import { v4 } from "./dialect/v4.js";
 import { ODataError, notStored, unsupported } from "./errors.js";
 import { wrapHttp } from "./http.js";
+import { each, mediaFields, toBase64 } from "./media.js";
 import { parseExpand } from "./options.js";
-import { sendChanges } from "./sync.js";
+import { entityPath, sendChanges } from "./sync.js";
 
 const READING = new Set(["GET", "HEAD"]);
 /** How long a server may take to say that it is there, in milliseconds */
@@ -28,6 +29,7 @@ const REACH_TIMEOUT = 5000;
  * @property {string} set
  * @property {string} [filter]
  * @property {string} [expand]
+ * @property {string[]} [media]  images and files to load too: "image", or "items/photo" of what is expanded
  * @property {string} [declared]  the Keep it comes from, to notice when the app changes that
  * @property {string} fetchedAt  when, ISO
  * @property {boolean} [drafts]  the server put drafts into the list without being asked for them
@@ -38,6 +40,7 @@ const REACH_TIMEOUT = 5000;
  * @property {string} [name]
  * @property {string} [filter]
  * @property {string} [expand]
+ * @property {string[]} [media]  images and files to load too: "image", or "items/photo" of what is expanded
  *
  * @typedef {object} Service
  * @property {string} root  absolute, ending in "/"
@@ -95,6 +98,10 @@ function checkExpand(text) {
 	}
 }
 
+/** Files are big: they are only written again when they were loaded again */
+const isSameMedia = (a, b) => a.etag === b.etag && Object.keys(a.fields).length === Object.keys(b.fields).length
+	&& Object.keys(a.fields).every((f) => a.fields[f] === b.fields[f]);
+
 export class Vault {
 	/** @type {Service[]} */
 	#services;
@@ -143,12 +150,12 @@ export class Vault {
 				saved: new Map(), token: null
 			};
 		});
-		this.#keeps = keep.map(({ service, set, name = set, filter = "", expand = "" }) => {
+		this.#keeps = keep.map(({ service, set, name = set, filter = "", expand = "", media = [] }) => {
 			const target = service ? this.#serviceOf(new URL(service.endsWith("/") ? service : `${service}/`, base).href)
 				: this.#services.length === 1 && this.#services[0];
 			if (!target) throw new Error(`ui5-odata-vault: which service has ${set}? { keep: [{ set, service }] }`);
 			checkExpand(expand);
-			return { service: target.root, set, name, filter, expand };
+			return { service: target.root, set, name, filter, expand, media };
 		});
 		this.#store = store;
 		this.#mode = mode;
@@ -213,6 +220,7 @@ export class Vault {
 			service.data = this.#newData(service, service.metadata, service.definitions);
 			if (aliases) service.data.aliases = aliases;
 			for (const [, { set, key, stored }] of of("row", service.root)) service.data.put(set, key, stored);
+			for (const [, { set, key, media }] of of("media", service.root)) service.data.media.set(`${set}|${key}`, media);
 			const changes = of("change", service.root).map(([, change]) => change);
 			service.changes = new Changes(changes.sort((a, b) => a.id - b.id));
 			service.saved = this.#entriesOf(service);
@@ -348,7 +356,12 @@ export class Vault {
 		const readOne = (part) => {
 			try {
 				const asked = inner(part);
-				return dialect.answer(read(view, asked.url), asked);
+				const found = read(view, asked.url);
+				if (typeof found.body !== "string") {
+					if (resource === "$batch") throw unsupported(`"${asked.url}" in a $batch`);
+					return found;
+				}
+				return dialect.answer(/** @type {import("./engine.js").Answer} */ (found), asked);
 			} catch (error) {
 				return failed(error);
 			}
@@ -398,15 +411,16 @@ export class Vault {
 	 * @param {object} [options]
 	 * @param {string} [options.filter]  OData $filter; for what the app declared to keep: in addition to that filter
 	 * @param {string} [options.expand]  OData $expand: rows of other sets to keep with them
+	 * @param {string[]} [options.media]  images and files to load too: "image", or "items/photo" of what is expanded
 	 * @param {string} [options.name]  to keep several selections of one set (default: the set)
 	 * @param {string} [options.service]  its address, if several services have the set
 	 */
-	fetch(set, { filter = "", expand, name = set, service } = {}) {
+	fetch(set, { filter = "", expand, media, name = set, service } = {}) {
 		return this.#exclusive(async () => {
 			const target = await this.#serviceWith(set, service);
 			const keep = this.#keeps.find((k) => k.service === target.root && k.name === name && k.set === set);
 			await this.#fetch(target, {
-				name, set, expand: expand ?? keep?.expand ?? "", declared: keep && JSON.stringify(keep),
+				name, set, expand: expand ?? keep?.expand ?? "", media: media ?? keep?.media ?? [], declared: keep && JSON.stringify(keep),
 				filter: [keep?.filter, filter].filter(Boolean).map((f, _, all) => (all.length > 1 ? `(${f})` : f)).join(" and ")
 			});
 			if (this.#mode === "local") this.#version++;
@@ -444,6 +458,7 @@ export class Vault {
 		for (const service of services.filter((s) => s.definitions.size)) {
 			const metadata = await this.#text(service, `${service.root}$metadata`);
 			const next = { ...service, metadata, data: this.#newData(service, metadata, new Map()) };
+			next.data.media = service.data.media; // what has not changed is not loaded again
 			const fetchedAt = new Date().toISOString();
 			const loaded = await Promise.all([...service.definitions.values()].map(async (old) => {
 				const definition = { ...old, fetchedAt };
@@ -651,12 +666,14 @@ export class Vault {
 	}
 
 	/**
-	 * All pages of a definition.
-	 * @returns {Promise<Map<string, Map<string, { row: object, links: Record<string, string[]> }>>>}  set → key → row
+	 * All pages of a definition, and the images and files it wants.
+	 * @returns {Promise<{ sets: Map<string, Map<string, { row: object, links: Record<string, string[]> }>>,
+	 *   media: Map<string, import("./media.js").StoredMedia> }>}  set → key → row, and "set|key" → its files
 	 */
 	async #load(service, /** @type {Definition} */ definition) {
 		const { set, filter, expand } = definition;
 		const { root, data } = service, { dialect } = data;
+		const wanted = mediaFields(data, definition);
 		const loaded = new Map();
 		const pages = async (owner, url) => {
 			const rows = [];
@@ -694,7 +711,34 @@ export class Vault {
 		const list = await pages(set, `${root}${set}${query ? `?${query}` : ""}`);
 		definition.drafts = !/\bIsActiveEntity\b/.test(filter) && list.some((raw) => raw.IsActiveEntity === false);
 		for (const raw of list) await take(set, raw);
-		return loaded;
+		return { sets: loaded, media: await this.#loadMedia(service, wanted, loaded) };
+	}
+
+	/** One request for each file, unless the row is still the one it was loaded for. */
+	async #loadMedia(service, wanted, loaded) {
+		const media = new Map(), { root, data } = service;
+		const files = wanted.flatMap(({ set, field }) => [...loaded.get(set) ?? []]
+			.map(([key, { row }]) => ({ set, field, row, key })));
+		await each(files, async ({ set, field, row, key }) => {
+			const id = `${set}|${key}`, path = `${entityPath(data, set, key)}/${field}`;
+			const etag = row["@odata.etag"], known = data.media.get(id);
+			const isSame = etag && known?.etag === etag && field in known.fields;
+			const medium = isSame ? known.fields[field] : await this.#loadFile(service, `${root}${path}`);
+			if (medium !== undefined) media.set(id, { etag, fields: { ...media.get(id)?.fields, [field]: medium } });
+		});
+		return media;
+	}
+
+	/** @returns {Promise<import("./media.js").Medium | null | undefined>}  null: there is none; undefined: refused */
+	async #loadFile(service, url) {
+		const response = await this.#raw(service, url, { headers: { Accept: "*/*" } });
+		if (response.status === 204) return null;
+		if (!response.ok) { // one broken image must not keep all other data from the device
+			console.warn(`ui5-odata-vault: ${url} is not kept: HTTP ${response.status}`);
+			return undefined;
+		}
+		const type = response.headers.get("Content-Type") ?? "application/octet-stream";
+		return { type, data: toBase64(new Uint8Array(await response.arrayBuffer())) };
 	}
 
 	/** Puts loaded rows in place of what these definitions had, in the store and then in memory. */
@@ -710,12 +754,24 @@ export class Vault {
 				if (from.length) data.put(set, key, { ...stored, from });
 			}
 		}
-		for (const [{ name }, sets] of loaded) {
+		for (const [{ name }, { sets }] of loaded) {
 			for (const [set, rows] of sets) {
 				for (const [key, { row, links }] of rows) {
 					const known = data.get(set, key);
 					const from = [...known?.from ?? [], name];
 					data.put(set, key, { row, links: { ...known?.links, ...links }, from });
+				}
+			}
+		}
+		// their files: as long as a definition that wants them has the row
+		for (const definition of definitions.values()) {
+			const now = loaded.find(([{ name }]) => name === definition.name)?.[1].media;
+			for (const { set, field } of mediaFields(data, definition)) {
+				for (const [key, { from }] of data.sets.get(set) ?? []) {
+					const id = `${set}|${key}`, files = (now ?? service.data.media).get(id);
+					if (!files || !(field in files.fields) || !from.includes(definition.name)) continue;
+					const fields = { ...data.media.get(id)?.fields, [field]: files.fields[field] };
+					data.media.set(id, { etag: files.etag, fields });
 				}
 			}
 		}
@@ -730,6 +786,10 @@ export class Vault {
 		for (const [set, rows] of data?.sets ?? []) {
 			for (const [key, stored] of rows) entries.set(`row|${root}|${set}|${key}`, { set, key, stored });
 		}
+		for (const [id, media] of data?.media ?? []) {
+			const at = id.indexOf("|");
+			entries.set(`media|${root}|${id}`, { set: id.slice(0, at), key: id.slice(at + 1), media });
+		}
 		for (const change of changes.list) entries.set(`change|${root}|${change.id}`, change);
 		return entries;
 	}
@@ -738,10 +798,11 @@ export class Vault {
 	async #save(service, parts) {
 		const next = { ...service, ...parts };
 		const entries = this.#entriesOf(next);
-		// rows are never changed in place: the same object is the same row
+		// rows and files are never changed in place: the same object is the same row
 		const same = (key, value) => {
 			const old = service.saved.get(key);
-			return old !== undefined && (old === value || (value.stored && old.stored === value.stored));
+			return old !== undefined && (old === value || (value.stored && old.stored === value.stored)
+				|| (key.startsWith("media|") && isSameMedia(old.media, value.media)));
 		};
 		await (await this.#store).write([...entries].filter(([key, value]) => !same(key, value)),
 			[...service.saved.keys()].filter((key) => !entries.has(key)));

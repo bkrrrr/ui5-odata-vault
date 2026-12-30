@@ -170,7 +170,11 @@
 						}
 					},
 					"stockService": {
-						"Stock": {}
+						"Stock": {
+							"media": [
+								"image"
+							]
+						}
 					}
 				}
 			}

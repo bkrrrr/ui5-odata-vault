@@ -125,7 +125,8 @@ function fieldsOf(data, set, body) {
 		if (name in navigation) {
 			if (!Array.isArray(value)) throw unsupported(`creating ${set}/${name} together with ${set}`);
 			nested[name] = value;
-		} else if (name in properties) fields[name] = value;
+		} else if (properties[name] === "Edm.Stream" && value !== null) throw unsupported(`uploading ${set}/${name}`);
+		else if (name in properties) fields[name] = value;
 		else if (name.includes("@odata.bind")) throw unsupported(name);
 		else if (!name.includes("@")) throw new ODataError(400, `${set} has no property "${name}"`);
 	}

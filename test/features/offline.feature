@@ -50,6 +50,16 @@ Feature: Offline data
 			| $row | Product |
 			| 1    | Part 0  |
 
+	Scenario: Images are shown without the server
+		When the server cannot be reached
+		And I open the site "Orders"
+		And I press "Stock" at the "navigation"
+		Then I should see rows at the "table"
+			| $row | Product |
+			| 1    | Part 0  |
+		And the image in the row "Part 0" is loaded
+		And the image in the row "Part 2" is loaded
+
 	Scenario: Changes made offline are sent by themselves
 		Given the device goes offline
 		When I press "Orders" at the "navigation"

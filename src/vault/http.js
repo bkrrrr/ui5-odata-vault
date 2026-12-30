@@ -4,7 +4,7 @@
 
 /**
  * @typedef {{ method: string, url: string, headers: Record<string, string>, body: any }} HttpRequest
- * @typedef {{ status: number, headers: Record<string, string>, body: string }} HttpAnswer
+ * @typedef {{ status: number, headers: Record<string, string>, body: any }} HttpAnswer  body: text, or a file's bytes
  *
  * @callback Handler  decides about one request
  * @param {HttpRequest} request
@@ -121,10 +121,20 @@ export function wrapHttp(scope, { handles, handle }) {
 			if (!this.#request) return this.#native.responseURL;
 			return this.#answer?.status ? this.#request.url : "";
 		}
-		get responseText() { return this.#request ? this.#answer?.body ?? "" : this.#native.responseText; }
+		get responseText() {
+			if (!this.#request) return this.#native.responseText;
+			const body = this.#answer?.body ?? "";
+			return body instanceof Uint8Array ? new TextDecoder().decode(body) : body;
+		}
 		get response() {
 			if (!this.#request) return this.#native.response;
 			const body = this.#answer?.body ?? "";
+			if (this.#answer && this.responseType === "blob" && !(body instanceof Blob)) {
+				return new Blob([body], { type: this.getResponseHeader("content-type") ?? "" });
+			}
+			if (this.#answer && this.responseType === "arraybuffer" && !(body instanceof ArrayBuffer)) {
+				return (typeof body === "string" ? new TextEncoder().encode(body) : body).buffer;
+			}
 			if (this.responseType !== "json" || typeof body !== "string") return body;
 			try {
 				return JSON.parse(body);

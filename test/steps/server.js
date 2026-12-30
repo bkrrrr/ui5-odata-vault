@@ -1,4 +1,4 @@
-// What the step library cannot know: the network, and what happens on the server.
+// What the step library cannot know: the network, what happens on the server, and whether an image really came.
 import { expect } from "@playwright/test";
 import { Given, Then, When } from "ui5-playwright-gherkin";
 import { cutServer, goOffline, goOnline } from "../unit/network.js";
@@ -32,4 +32,10 @@ Then("the server has the order {int} with the title {string}", async ({ request 
 
 Then("the server has no order {int}", async ({ request }, number) => {
 	expect(await order(request, number)).toBeUndefined();
+});
+
+Then("the image in the row {string} is loaded", async ({ page }, name) => {
+	const image = page.getByRole("row", { name }).getByRole("img");
+	await expect(image).toBeVisible();
+	await image.evaluate((img) => img.decode()); // fails for a broken one
 });
