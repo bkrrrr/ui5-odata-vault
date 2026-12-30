@@ -9,11 +9,13 @@
 				</Toolbar>
 			</headerToolbar>
 			<columns>
+				<Column width="4rem"><Text text="{i18n>image}"/></Column>
 				<Column><Text text="{i18n>product}"/></Column>
 				<Column hAlign="End"><Text text="{i18n>amount}"/></Column>
 			</columns>
 			<items>
 				<ColumnListItem>
+					<Image src="{stock>image}" alt="{stock>product}" width="2rem"/>
 					<Text text="{stock>product}"/>
 					<Text text="{stock>amount}"/>
 				</ColumnListItem>

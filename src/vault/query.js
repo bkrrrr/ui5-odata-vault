@@ -3,6 +3,7 @@
 
 import { ODataError } from "./errors.js";
 import { parseFilter } from "./filter.js";
+import { linkOf } from "./media.js";
 import { count, parseExpand, parseOrderby, parseSearch, split } from "./options.js";
 import { compareForSort } from "./values.js";
 
@@ -49,6 +50,13 @@ export function queryOne(data, set, row, options) {
 	const all = selected.includes("*");
 	const fields = new Set([...keys, ...selected.map((s) => s.split("/")[0])]);
 	const out = Object.fromEntries(Object.entries(row).filter(([f]) => all || f.startsWith("@") || fields.has(f)));
+	for (const name of Object.keys(properties)) {
+		if (properties[name] !== "Edm.Stream" || !(all || fields.has(name))) continue;
+		const medium = data.medium(set, row, name);
+		if (!medium) continue;
+		out[`${name}@odata.mediaContentType`] = medium.type;
+		out[`${name}@odata.mediaReadLink`] = linkOf(medium); // UI5 shows it instead of the server's address
+	}
 	for (const { name, options: inner } of parseExpand(options.$expand)) {
 		const nav = data.navigation(set, name);
 		const rows = data.related(set, row, name);

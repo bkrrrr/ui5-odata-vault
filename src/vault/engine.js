@@ -2,6 +2,7 @@
 
 import { segment, segments, typedKey } from "../record/path.js";
 import { ODataError, notStored, unsupported } from "./errors.js";
+import { fromBase64 } from "./media.js";
 import { parseQuery } from "./options.js";
 import { queryList, queryOne } from "./query.js";
 
@@ -9,6 +10,7 @@ const JSON_TYPE = "application/json;odata.metadata=minimal;IEEE754Compatible=tru
 
 /**
  * @typedef {{ status: number, headers: Record<string, string>, body: string }} Answer
+ * @typedef {{ status: number, headers: Record<string, string>, body: Uint8Array<ArrayBuffer> }} FileAnswer
  */
 
 /** @returns {Answer} */
@@ -63,7 +65,7 @@ export function locate(data, steps, path = "") {
 /**
  * @param {import("./Data.js").Data} data
  * @param {string} url  relative to the service root: "Orders(ID=1)/items?$top=5"
- * @returns {Answer}
+ * @returns {Answer | FileAnswer}
  */
 export function read(data, url) {
 	const { path, steps, options } = parseUrl(url);
@@ -72,6 +74,13 @@ export function read(data, url) {
 	if (end?.name === "$count") {
 		const { count } = queryList(data, set, list(), { ...options, $count: "true" });
 		return { status: 200, headers: { "OData-Version": "4.0", "Content-Type": "text/plain" }, body: String(count) };
+	}
+	if (end && data.info(set).properties[end.name] === "Edm.Stream") {
+		if (!rows.length) return answer(204, null);
+		const medium = data.medium(set, rows[0], end.name);
+		if (medium === undefined) throw notStored(path);
+		if (!medium) return answer(204, null);
+		return { status: 200, headers: { "OData-Version": "4.0", "Content-Type": medium.type }, body: fromBase64(medium.data) };
 	}
 	if (end) {
 		const value = rows[0]?.[end.name] ?? null;

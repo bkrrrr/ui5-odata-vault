@@ -28,6 +28,11 @@ export class Data {
 		/** Entity sets whose drafts a fetch has loaded, all that the user may see */
 		this.allDrafts = new Set();
 		this.indexes = new Map();
+		/**
+		 * The rows' images and files, as far as they were asked for: by "set|key"
+		 * @type {Map<string, import("./media.js").StoredMedia>}
+		 */
+		this.media = new Map();
 		/** "set|key" as it was made on the device → the key the server gave: the app may still use the old one */
 		this.aliases = new Map();
 	}
@@ -40,6 +45,7 @@ export class Data {
 		copy.fetched = new Set(this.fetched);
 		copy.listsDrafts = new Set(this.listsDrafts);
 		copy.allDrafts = new Set(this.allDrafts);
+		copy.media = new Map(this.media);
 		copy.aliases = this.aliases;
 		return copy;
 	}
@@ -64,11 +70,22 @@ export class Data {
 
 	remove(set, key) {
 		this.sets.get(set)?.delete(key);
+		this.media.delete(`${set}|${key}`);
 		this.indexes.clear();
 	}
 
 	get(set, key) {
 		return this.sets.get(set)?.get(key) ?? null;
+	}
+
+	/**
+	 * An image or a file of a row (Edm.Stream).
+	 * @returns {import("./media.js").Medium | null | undefined}  null: it has none; undefined: not on the device
+	 */
+	medium(set, row, field) {
+		// the server leaves the field out; null is a new row's, or it was removed on the device
+		if (row[field] === null) return null;
+		return this.media.get(`${set}|${this.keyOf(set, row)}`)?.fields[field];
 	}
 
 	/** Whether a set's rows are all here, its drafts or the saved ones: what is not here does not exist */
@@ -176,7 +193,7 @@ export class Data {
 		const owner = this.target(set, path.slice(0, -1));
 		const type = this.info(owner).properties[path.at(-1)];
 		if (!type) throw new ODataError(400, `${owner} has no property "${path.at(-1)}"`);
-		if (!type.startsWith("Edm.")) throw unsupported(`${owner}/${path.at(-1)} of the type ${type}`);
+		if (!type.startsWith("Edm.") || type === "Edm.Stream") throw unsupported(`${owner}/${path.at(-1)} of the type ${type}`);
 		return type;
 	}
 
