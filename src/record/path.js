@@ -2,21 +2,15 @@
 
 /** Splits a resource path into segments; key predicates may contain "/" inside quotes. */
 export function segments(path) {
-	const out = [];
-	let current = "", depth = 0, quoted = false;
-	for (const ch of path) {
-		if (ch === "'") quoted = !quoted;
-		if (!quoted && ch === "(") depth++;
-		if (!quoted && ch === ")") depth--;
-		if (ch === "/" && depth === 0 && !quoted) {
-			if (current) out.push(current);
-			current = "";
-		} else {
-			current += ch;
-		}
+	const parts = [""];
+	let depth = 0;
+	for (const [text] of path.matchAll(/'[^']*'?|[()/]|[^'()/]+/g)) {
+		if (text === "(") depth++;
+		if (text === ")") depth--;
+		if (text === "/" && depth === 0) parts.push("");
+		else parts.push(parts.pop() + text);
 	}
-	if (current) out.push(current);
-	return out;
+	return parts.filter(Boolean);
 }
 
 /**

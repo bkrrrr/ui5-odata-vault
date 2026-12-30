@@ -44,9 +44,9 @@ sap.ui.define([
 	/** The app's models read again what they show, but not while someone is changing it */
 	function refresh() {
 		for (const component of connected) {
-			const models = [...new Set(Object.keys(component.getManifestEntry("/sap.ui5/models") ?? {})
+			const shown = [...new Set(Object.keys(component.getManifestEntry("/sap.ui5/models") ?? {})
 				.map((name) => component.getModel(name || undefined)))];
-			for (const odata of models) {
+			for (const odata of shown) {
 				if (odata?.isA(["sap.ui.model.odata.v2.ODataModel", "sap.ui.model.odata.v4.ODataModel"])
 					&& !odata.hasPendingChanges()) {
 					odata.refresh();

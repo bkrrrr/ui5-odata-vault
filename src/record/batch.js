@@ -94,6 +94,11 @@ function toExchange(req, res) {
 	return { method, url, body: req.body, status: Number(res?.first.split(/\s+/)[1] ?? 0), response: res?.body ?? null };
 }
 
+function textOf(body) {
+	if (body == null) return null;
+	return typeof body === "string" ? body : JSON.stringify(body);
+}
+
 /** V4 JSON batch: { requests: [{ id, method, url, body }] } and { responses: [{ id, status, body }] }. */
 function pairJsonBatch(requestText, responseText) {
 	let requests, responses;
@@ -107,9 +112,9 @@ function pairJsonBatch(requestText, responseText) {
 	return requests.map((q, i) => {
 		const r = byId.get(String(q.id)) ?? responses[i];
 		return {
-			method: q.method, url: q.url, body: q.body == null ? null : JSON.stringify(q.body),
+			method: q.method, url: q.url, body: textOf(q.body),
 			status: Number(r?.status ?? 0),
-			response: r?.body == null ? null : typeof r.body === "string" ? r.body : JSON.stringify(r.body)
+			response: textOf(r?.body)
 		};
 	});
 }

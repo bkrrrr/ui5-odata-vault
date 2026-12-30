@@ -1,6 +1,4 @@
-// An OData service's $metadata (V2 or V4), read for what recording data needs: the entity sets,
-// their keys and property types, where each navigation property leads, and which fields hold
-// personal data (for pseudonymising).
+// An OData service's $metadata (V2 or V4), read for what recording data needs. The recorder also runs without UI5.
 
 import { all, childrenOf, parseXml } from "./xml.js";
 
@@ -25,122 +23,126 @@ const PERSONAL_TERMS = /(?:^|\.)(?:PersonalData(?:\.v1)?\.(?:IsPotentiallyPerson
 const PERSONAL_SEMANTICS = new Set(["email", "tel", "givenname", "familyname", "middlename", "name", "nickname",
 	"honorific", "suffix", "street", "city", "zip", "country", "bday", "pobox", "org", "title"]);
 
+const nameOf = (element) => element.attrs.Name;
+const strip = (type) => type.replace(/^Collection\((.*)\)$/, "$1");
+const byName = (elements, value) => Object.fromEntries(elements.map((element) => [nameOf(element), value(element)]));
+
+/** Aliases and namespaces both qualify names: SAP.Type and com.sap.Type mean the same */
+function qualifierOf(schemas) {
+	const namespaces = new Map(schemas.map(({ attrs }) => [attrs.Alias, attrs.Namespace]));
+	return (name) => {
+		const dot = name.lastIndexOf("."), prefix = name.slice(0, Math.max(dot, 0));
+		return dot < 0 ? name : `${namespaces.get(prefix) ?? prefix}${name.slice(dot)}`;
+	};
+}
+
+const isPersonal = (element, qualify) => childrenOf(element, "Annotation")
+	.some(({ attrs }) => PERSONAL_TERMS.test(qualify(attrs.Term ?? "")));
+
+function readType(element, qualify) {
+	const [key] = childrenOf(element, "Key"), properties = childrenOf(element, "Property");
+	return {
+		keys: key ? childrenOf(key, "PropertyRef").map(nameOf) : null,
+		properties: byName(properties, ({ attrs }) => attrs.Type),
+		personal: properties.filter((p) => PERSONAL_SEMANTICS.has(p.attrs.semantics) || isPersonal(p, qualify)).map(nameOf),
+		nav: childrenOf(element, "NavigationProperty").map(({ attrs: { Name, Type = "", Relationship, ToRole } }) => ({
+			name: Name, type: Type && qualify(strip(Type)), many: Type.startsWith("Collection("),
+			relationship: Relationship && qualify(Relationship), toRole: ToRole
+		})),
+		base: element.attrs.BaseType && qualify(element.attrs.BaseType)
+	};
+}
+
+function readTypes(root, schemas, qualify) {
+	const types = new Map(schemas.flatMap((schema) => (
+		[...childrenOf(schema, "EntityType"), ...childrenOf(schema, "ComplexType")]
+			.map((type) => [`${schema.attrs.Namespace}.${nameOf(type)}`, readType(type, qualify)]))));
+	for (const block of all(root, "Annotations")) {
+		const [target, property] = (block.attrs.Target ?? "").split("/");
+		if (property && isPersonal(block, qualify)) types.get(qualify(target))?.personal.push(property);
+	}
+	return types;
+}
+
+function withBase(types, name) {
+	const type = types.get(name);
+	if (!type) return { keys: [], properties: {}, personal: [], nav: [] };
+	const base = withBase(types, type.base);
+	return {
+		keys: type.keys ?? base.keys,
+		properties: { ...base.properties, ...type.properties },
+		personal: [...new Set([...base.personal, ...type.personal])],
+		nav: [...base.nav, ...type.nav]
+	};
+}
+
+/** V2: association → role → what is at this end */
+function readAssociations({ schemas, containers, qualify }) {
+	const ends = (element, value) => Object.fromEntries(childrenOf(element, "End")
+		.map(({ attrs }) => [attrs.Role, value(attrs)]));
+	const types = new Map(schemas.flatMap((schema) => childrenOf(schema, "Association").map((a) => (
+		[`${schema.attrs.Namespace}.${nameOf(a)}`,
+			ends(a, ({ Type, Multiplicity }) => ({ type: qualify(Type), many: Multiplicity === "*" }))]))));
+	const sets = new Map(containers.flatMap((container) => childrenOf(container, "AssociationSet")
+		.map((a) => [qualify(a.attrs.Association), ends(a, ({ EntitySet }) => EntitySet)])));
+	return { types, sets };
+}
+
+function navigationOf(document, { element, nav }, setOfType) {
+	if (document.version === "4.0") {
+		const binding = childrenOf(element, "NavigationPropertyBinding").find(({ attrs }) => attrs.Path === nav.name);
+		return { set: binding?.attrs.Target.split("/").at(-1) ?? setOfType[nav.type] ?? null, many: nav.many };
+	}
+	const { types, sets } = document.associations;
+	const { type, many = false } = types.get(nav.relationship)?.[nav.toRole] ?? {};
+	return { set: sets.get(nav.relationship)?.[nav.toRole] ?? setOfType[type] ?? null, many };
+}
+
+function readSets(document) {
+	const { containers, qualify, types } = document;
+	const elements = containers.flatMap((c) => [...childrenOf(c, "EntitySet"), ...childrenOf(c, "Singleton")]);
+	const typeOf = ({ attrs }) => qualify(attrs.EntityType ?? attrs.Type);
+	const setOfType = Object.fromEntries(elements.toReversed().map((element) => [typeOf(element), nameOf(element)]));
+	const sets = byName(elements, (element) => {
+		const { nav: navs, ...type } = withBase(types, typeOf(element));
+		const navigation = navs.map((nav) => [nav.name, navigationOf(document, { element, nav }, setOfType)]);
+		return { type: typeOf(element), ...type, navigation: Object.fromEntries(navigation) };
+	});
+	return { sets, setOfType };
+}
+
+function readAction(element, qualify, setOfType) {
+	const parameters = childrenOf(element, "Parameter"), bound = element.attrs.IsBound === "true";
+	const type = bound && parameters[0] ? qualify(strip(parameters[0].attrs.Type)) : null;
+	return { set: setOfType[type] ?? null, bound, returns: childrenOf(element, "ReturnType").length > 0,
+		parameters: parameters.map(nameOf) };
+}
+
+/** V2: the mock server calls it in its entity set's file when it names the set or the type it acts on */
+function readFunctionImport(element, qualify, setOfType) {
+	const { EntitySet, ReturnType, "action-for": forType } = element.attrs;
+	const set = EntitySet ?? (forType && setOfType[qualify(forType)]) ?? null;
+	return { set, bound: !!set, returns: !!ReturnType, parameters: childrenOf(element, "Parameter").map(nameOf) };
+}
+
+function readActions({ schemas, containers, qualify }, setOfType) {
+	const actions = schemas.flatMap((schema) => [...childrenOf(schema, "Action"), ...childrenOf(schema, "Function")]);
+	const imports = containers.flatMap((container) => childrenOf(container, "FunctionImport"));
+	return {
+		...byName(actions.toReversed(), (action) => readAction(action, qualify, setOfType)), // of overloads the first
+		...byName(imports, (element) => readFunctionImport(element, qualify, setOfType))
+	};
+}
+
 /**
  * @param {string} xml  the $metadata document
  * @returns {ServiceMetadata}
  */
 export function parseMetadata(xml) {
-	const root = parseXml(xml);
+	const root = parseXml(xml), schemas = all(root, "Schema"), containers = all(root, "EntityContainer");
 	const version = /^4/.test(root.attrs.Version ?? "") ? "4.0" : "2.0";
-	const schemas = all(root, "Schema");
-	// aliases and namespaces both qualify names: SAP.Type and com.sap.Type mean the same
-	const alias = new Map(schemas.filter((s) => s.attrs.Alias).map((s) => [s.attrs.Alias, s.attrs.Namespace]));
-	const qualify = (name) => {
-		const dot = name.lastIndexOf(".");
-		if (dot < 0) return name;
-		const ns = name.slice(0, dot);
-		return `${alias.get(ns) ?? ns}${name.slice(dot)}`;
-	};
-	const strip = (type) => type.replace(/^Collection\((.*)\)$/, "$1");
-
-	// qualified name → { keys, properties, personal, nav: [{ name, type?, many, relationship?, toRole? }], base }
-	const types = new Map();
-	const associations = new Map(); // V2: qualified association → { role: { type, many } }
-	for (const schema of schemas) {
-		const ns = schema.attrs.Namespace;
-		for (const t of [...childrenOf(schema, "EntityType"), ...childrenOf(schema, "ComplexType")]) {
-			const key = childrenOf(t, "Key")[0];
-			types.set(`${ns}.${t.attrs.Name}`, {
-				keys: key ? childrenOf(key, "PropertyRef").map((r) => r.attrs.Name) : null,
-				properties: Object.fromEntries(childrenOf(t, "Property").map((p) => [p.attrs.Name, p.attrs.Type])),
-				personal: childrenOf(t, "Property").filter((p) => PERSONAL_SEMANTICS.has(p.attrs.semantics)
-					|| childrenOf(p, "Annotation").some((a) => PERSONAL_TERMS.test(qualify(a.attrs.Term ?? "")))).map((p) => p.attrs.Name),
-				nav: childrenOf(t, "NavigationProperty").map((n) => ({
-					name: n.attrs.Name, type: n.attrs.Type && qualify(strip(n.attrs.Type)), many: /^Collection\(/.test(n.attrs.Type ?? ""),
-					relationship: n.attrs.Relationship && qualify(n.attrs.Relationship), toRole: n.attrs.ToRole
-				})),
-				base: t.attrs.BaseType && qualify(t.attrs.BaseType)
-			});
-		}
-		for (const a of childrenOf(schema, "Association")) {
-			associations.set(`${ns}.${a.attrs.Name}`, Object.fromEntries(childrenOf(a, "End").map((e) =>
-				[e.attrs.Role, { type: qualify(e.attrs.Type), many: e.attrs.Multiplicity === "*" }])));
-		}
-	}
-	// personal data from Annotations blocks: Target="ns.Type/Property"
-	for (const block of all(root, "Annotations")) {
-		const [target, prop] = (block.attrs.Target ?? "").split("/");
-		if (!prop || !childrenOf(block, "Annotation").some((a) => PERSONAL_TERMS.test(qualify(a.attrs.Term ?? "")))) continue;
-		types.get(qualify(target))?.personal.push(prop);
-	}
-	const resolved = (name) => { // a type with its base types' keys, properties and navigation
-		const t = types.get(name);
-		if (!t) return null;
-		const base = t.base ? resolved(t.base) : null;
-		return {
-			keys: t.keys ?? base?.keys ?? [],
-			properties: { ...base?.properties, ...t.properties },
-			personal: [...new Set([...(base?.personal ?? []), ...t.personal])],
-			nav: [...(base?.nav ?? []), ...t.nav]
-		};
-	};
-
-	const sets = {};
-	const setOfType = {};
-	const bindings = new Map(); // V4: set → { path → target set }
-	const assocSets = new Map(); // V2: association → { role → set }
-	for (const container of all(root, "EntityContainer")) {
-		for (const s of [...childrenOf(container, "EntitySet"), ...childrenOf(container, "Singleton")]) {
-			const type = qualify(s.attrs.EntityType ?? s.attrs.Type);
-			bindings.set(s.attrs.Name, Object.fromEntries(childrenOf(s, "NavigationPropertyBinding").map((b) =>
-				[b.attrs.Path, b.attrs.Target.split("/").at(-1)])));
-			sets[s.attrs.Name] = { type, keys: [], properties: {}, navigation: {}, personal: [] };
-			setOfType[type] ??= s.attrs.Name;
-		}
-		for (const a of childrenOf(container, "AssociationSet")) {
-			assocSets.set(qualify(a.attrs.Association), Object.fromEntries(childrenOf(a, "End").map((e) => [e.attrs.Role, e.attrs.EntitySet])));
-		}
-	}
-	for (const [name, set] of Object.entries(sets)) {
-		const t = resolved(set.type);
-		if (!t) continue;
-		set.keys = t.keys;
-		set.properties = t.properties;
-		set.personal = t.personal;
-		for (const nav of t.nav) {
-			if (version === "4.0") {
-				const target = bindings.get(name)?.[nav.name] ?? setOfType[nav.type] ?? null;
-				set.navigation[nav.name] = { set: target, many: nav.many };
-			} else {
-				const end = associations.get(nav.relationship)?.[nav.toRole];
-				const target = assocSets.get(nav.relationship)?.[nav.toRole] ?? (end && setOfType[end.type]) ?? null;
-				set.navigation[nav.name] = { set: target, many: !!end?.many };
-			}
-		}
-	}
-	const actions = {};
-	for (const schema of schemas) {
-		for (const a of [...childrenOf(schema, "Action"), ...childrenOf(schema, "Function")]) {
-			const parameters = childrenOf(a, "Parameter");
-			const bound = a.attrs.IsBound === "true";
-			const type = bound && parameters[0] ? qualify(strip(parameters[0].attrs.Type)) : null;
-			actions[a.attrs.Name] ??= {
-				set: type ? setOfType[type] ?? null : null, bound, returns: childrenOf(a, "ReturnType").length > 0,
-				parameters: parameters.map((p) => p.attrs.Name)
-			};
-		}
-	}
-	for (const container of all(root, "EntityContainer")) {
-		// V2: the mock server calls a function import in its entity set's file when it names the set
-		// (EntitySet) or the type it acts on (sap:action-for); else in EntityContainer.js
-		for (const f of childrenOf(container, "FunctionImport")) {
-			const forType = f.attrs["action-for"] && qualify(f.attrs["action-for"]);
-			const set = f.attrs.EntitySet ?? (forType ? setOfType[forType] ?? null : null);
-			actions[f.attrs.Name] = {
-				set, bound: !!set, returns: !!f.attrs.ReturnType,
-				parameters: childrenOf(f, "Parameter").map((p) => p.attrs.Name)
-			};
-		}
-	}
-	return { version, sets, setOfType, actions };
+	const qualify = qualifierOf(schemas), types = readTypes(root, schemas, qualify);
+	const associations = readAssociations({ schemas, containers, qualify });
+	const { sets, setOfType } = readSets({ version, containers, qualify, types, associations });
+	return { version, sets, setOfType, actions: readActions({ schemas, containers, qualify }, setOfType) };
 }
