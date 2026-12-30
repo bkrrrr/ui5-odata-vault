@@ -1,4 +1,4 @@
-// Paths of OData URLs: Orders(ID=1)/items. The recorder has its own (src/record/path.js): it runs without UI5.
+// Paths of OData URLs: Orders(ID=1)/items. The recorder uses this file too (src/record/shared.js): no dependencies here.
 sap.ui.define([], () => {
 	"use strict";
 

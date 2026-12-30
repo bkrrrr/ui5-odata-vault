@@ -25,7 +25,7 @@
   ],
   "exports": {
     "./record": {
-      "types": "./types/record/index.d.ts",
+      "types": "./types/src/record/index.d.ts",
       "default": "./src/record/index.js"
     },
     "./ui5/*": "./ui5/*",
