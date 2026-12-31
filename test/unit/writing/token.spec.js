@@ -1,5 +1,5 @@
 // Services that only take changes with a security token, as SAP Gateway does.
-import { expect, test } from "../../coverage/page.js";
+import { expect, test } from "../../counting/page.js";
 import { ORDERS, ORDERS_V2, PICTURES, guid, openVault } from "../vault.js";
 
 const TOKEN = "x-csrf-token";

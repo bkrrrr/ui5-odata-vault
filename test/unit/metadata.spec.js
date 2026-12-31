@@ -1,6 +1,6 @@
 // What the vault learns from UI5's metadata of real services.
 import { readFileSync } from "node:fs";
-import { expect, test } from "../coverage/page.js";
+import { expect, test } from "../counting/page.js";
 import { openPage } from "./vault.js";
 
 /** The sets of a service, as core/metadata.js understands them */

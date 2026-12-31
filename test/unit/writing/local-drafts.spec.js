@@ -1,5 +1,5 @@
 // Edit, change, save and discard without the server: the draft is on the device, and what was saved is sent later.
-import { expect, test } from "../../coverage/page.js";
+import { expect, test } from "../../counting/page.js";
 import { DRAFTS, guid, multipart, openVault } from "../vault.js";
 
 const ID = guid(1, 4); // order 1003: three items, customer 4

@@ -1,5 +1,5 @@
 // The vault wraps XMLHttpRequest: requests that are not its own must not notice.
-import { expect, test } from "../coverage/page.js";
+import { expect, test } from "../counting/page.js";
 
 test("other requests are left alone: abort, JSON, sync, errors", async ({ page }) => {
 	await page.goto("/app/index.html");

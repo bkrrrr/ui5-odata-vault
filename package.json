@@ -43,7 +43,7 @@
     "build": "cd test/app/app && ui5 build --clean-dest --include-dependency ui5.odata.vault",
     "pretest": "npm run build && bddgen",
     "test": "playwright test --max-failures=10",
-    "coverage": "npm run build && bddgen && node test/coverage/run.js",
+    "coverage": "npm run build && bddgen && node test/counting/run.js",
     "start": "npm run build && node test/app/server.js",
     "lint": "eslint . && ui5lint",
     "types": "tsc -p tsconfig.types.json",

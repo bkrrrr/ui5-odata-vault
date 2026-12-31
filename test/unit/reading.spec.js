@@ -1,5 +1,5 @@
 // Fetching, updating and removing the data, and when the server is asked.
-import { expect, test } from "../coverage/page.js";
+import { expect, test } from "../counting/page.js";
 import { intercept } from "./network.js";
 import { ORDERS, openVault } from "./vault.js";
 

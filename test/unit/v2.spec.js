@@ -1,5 +1,5 @@
 // OData V2: the vault's answers must be the server's, as for V4 in engine.spec.js.
-import { expect, test } from "../coverage/page.js";
+import { expect, test } from "../counting/page.js";
 import { ORDERS_V2, guid, openVault } from "./vault.js";
 
 const enc = encodeURIComponent;

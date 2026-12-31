@@ -1,5 +1,5 @@
 // What happens without a call: loading what the app declares, and sending changes once the server is back.
-import { expect, test } from "../../coverage/page.js";
+import { expect, test } from "../../counting/page.js";
 import { openVault } from "../vault.js";
 
 const FIRST = "Orders(00000001-0000-4000-8000-000000000001)";
