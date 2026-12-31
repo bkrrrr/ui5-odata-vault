@@ -1,5 +1,5 @@
 // Two windows of the app, one store. A feature has one page: this is the step library's API with two of them.
-import { expect, test } from "../../counting/page.js";
+import { expect, test } from "../../test.js";
 import { Ui5Page } from "ui5-playwright-gherkin/page";
 import { goOffline, goOnline } from "../network.js";
 

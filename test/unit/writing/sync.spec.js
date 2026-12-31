@@ -1,5 +1,5 @@
 // Changes made offline, and what becomes of them when they are sent to a real service.
-import { expect, test } from "../../counting/page.js";
+import { expect, test } from "../../test.js";
 import { ORDERS, STOCK, guid, multipart, openVault, stored } from "../vault.js";
 
 const FIRST = guid(1, 1), SECOND = guid(1, 2), FOURTH = guid(1, 4); // orders 1000 (no items), 1001 (one), 1003 (three)

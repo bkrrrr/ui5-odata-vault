@@ -1,6 +1,6 @@
 // The stores a packaged app can use, SQLite through the shape of Capacitor's plugin.
 import { DatabaseSync } from "node:sqlite";
-import { expect, test } from "../counting/page.js";
+import { expect, test } from "../test.js";
 import { openPage, openVault } from "./vault.js";
 
 /** @capacitor-community/sqlite as a page sees it on iOS, on Node's SQLite */

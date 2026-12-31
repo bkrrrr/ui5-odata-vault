@@ -1,5 +1,5 @@
 // What else a recording meets: services that name things in their own way, and answers that are no rows.
-import { expect, test } from "../counting/page.js";
+import { expect, test } from "../test.js";
 import { ODataRecorder } from "../../src/record/ODataRecorder.js";
 import { DataCollector } from "../../src/record/collect.js";
 import { mockFiles, defaultMockPaths } from "../../src/record/files.js";

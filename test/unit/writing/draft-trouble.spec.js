@@ -1,5 +1,5 @@
 // Drafts that are saved on the device while the server's data goes its own way.
-import { expect, test } from "../../counting/page.js";
+import { expect, test } from "../../test.js";
 import { DRAFTS, guid, openVault } from "../vault.js";
 
 const ID = guid(1, 4); // order 1003: three items, customer 4

@@ -1,5 +1,5 @@
 // The vault wraps XMLHttpRequest and fetch: the app must not notice, whoever answers.
-import { expect, test } from "../counting/page.js";
+import { expect, test } from "../test.js";
 import { ORDERS, PICTURES, guid, openPage, openVault } from "./vault.js";
 
 /** Requests in the page by XMLHttpRequest, and what an app can see of each */

@@ -1,5 +1,5 @@
 // What can go wrong between the device and the server while changes are sent.
-import { expect, test } from "../../counting/page.js";
+import { expect, test } from "../../test.js";
 import { cutServer, goOnline } from "../network.js";
 import { ORDERS_V2, PICTURES, STOCK, guid, multipart, openVault } from "../vault.js";
 

@@ -1,7 +1,7 @@
 // Recording OData data for a mock server: $metadata, $batch, and the rows per entity set as they
 // were before the recording changed anything. The fixtures in traffic/ are real traffic of the
 // abnamo testenv: smart controls over V2 (Approve Travels) and Fiori elements over V4 (sflight).
-import { expect, test } from "../counting/page.js";
+import { expect, test } from "../test.js";
 import { readFileSync } from "node:fs";
 import { ODataRecorder } from "../../src/record/ODataRecorder.js";
 import { DataCollector } from "../../src/record/collect.js";

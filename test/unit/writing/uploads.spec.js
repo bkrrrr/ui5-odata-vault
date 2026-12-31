@@ -1,5 +1,5 @@
 // Images and files that are uploaded while offline: shown at once, sent as they are, and saved with their draft.
-import { expect, test } from "../../counting/page.js";
+import { expect, test } from "../../test.js";
 import { DRAFTS, PICTURES, guid, openVault, watchStore } from "../vault.js";
 
 const [FIRST, SECOND] = [1, 2].map((n) => `Products(${guid(3, n)})`);

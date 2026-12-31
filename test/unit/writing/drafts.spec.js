@@ -1,5 +1,5 @@
 // A service with drafts: an order and its draft are two rows of one set, told apart by IsActiveEntity.
-import { expect, test } from "../../counting/page.js";
+import { expect, test } from "../../test.js";
 import { DRAFTS, guid, openVault } from "../vault.js";
 
 const ID = guid(1, 4), ITEM = guid(2, 30); // order 1003: three items, customer 4
