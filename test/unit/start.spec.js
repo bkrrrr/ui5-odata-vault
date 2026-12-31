@@ -1,5 +1,5 @@
 // How an app starts the vault: what it takes from the manifest, and what it says when that does not fit.
-import { expect, test } from "../counting/page.js";
+import { expect, test } from "../test.js";
 import { ORDERS, openPage } from "./vault.js";
 
 const orders = { "sap.app": { dataSources: { orders: { uri: ORDERS }, notes: { uri: "notes.xml", type: "ODataAnnotation" } } } };

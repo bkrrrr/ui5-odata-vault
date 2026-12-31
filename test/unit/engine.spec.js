@@ -1,5 +1,5 @@
 // The local engine must answer like the server: each request goes to both, and the rows must be the same.
-import { expect, test } from "../counting/page.js";
+import { expect, test } from "../test.js";
 import { guid, openVault } from "./vault.js";
 
 const enc = encodeURIComponent;

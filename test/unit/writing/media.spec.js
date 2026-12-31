@@ -1,5 +1,5 @@
 // Images and other files (Edm.Stream): loaded with their rows, and answered as the server does.
-import { expect, test } from "../../counting/page.js";
+import { expect, test } from "../../test.js";
 import { PICTURES, guid, openVault, stored, watchStore } from "../vault.js";
 
 const [FIRST, SECOND, EMPTY] = [1, 2, 3].map((n) => `Products(${guid(3, n)})`);

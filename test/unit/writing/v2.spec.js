@@ -1,5 +1,5 @@
 // OData V2: changes made offline, and their sync.
-import { expect, test } from "../../counting/page.js";
+import { expect, test } from "../../test.js";
 import { ORDERS_V2, openVault } from "../vault.js";
 
 const order = (n) => `Orders(guid'00000001-0000-4000-8000-${String(n).padStart(12, "0")}')`;

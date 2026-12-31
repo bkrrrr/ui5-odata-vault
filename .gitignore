@@ -6,4 +6,3 @@ playwright-report/
 .oven/
 .features-gen/
 test/app/app/dist/
-.coverage/

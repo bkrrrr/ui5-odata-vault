@@ -1,5 +1,5 @@
 // Services unlike the test app's: other keys, drafts in every list, inherited types, older OData V2.
-import { expect, test } from "../counting/page.js";
+import { expect, test } from "../test.js";
 import { ROOT, container, edmx, key, properties, serve } from "./ownService.js";
 import { openVault } from "./vault.js";
 
