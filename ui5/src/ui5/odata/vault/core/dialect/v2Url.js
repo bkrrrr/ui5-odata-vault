@@ -75,13 +75,6 @@ sap.ui.define(["../urlPath", "../errors", "../options", "./v2Values"], (UrlPath,
 		return { path: steps.join("/"), set, property };
 	}
 
-	function parameters(text) {
-		return new Map(text.split("&").filter(Boolean).map((part) => {
-			const at = `${part}=`.indexOf("=");
-			return [decodeURIComponent(part.slice(0, at)), decodeURIComponent(part.slice(at + 1).replace(/\+/g, " "))];
-		}));
-	}
-
 	/** @type {Record<string, (value: string) => Record<string, string>>} */
 	const OPTIONS = {
 		$filter: (value) => ({ $filter: filter(value) }),
@@ -92,7 +85,7 @@ sap.ui.define(["../urlPath", "../errors", "../options", "./v2Values"], (UrlPath,
 
 	/** The query options of a list or an entity, as V4 has them */
 	function queryOf(sets, set, text) {
-		const given = parameters(text);
+		const given = new URLSearchParams(text);
 		const [expands, selects] = ["$expand", "$select"].map((option) => (
 			split(given.get(option) ?? "", ",").map((path) => path.split("/"))));
 		const own = [...given].filter(([name]) => name.startsWith("$"))

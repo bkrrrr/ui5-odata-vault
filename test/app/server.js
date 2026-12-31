@@ -28,6 +28,11 @@ cds.on("bootstrap", (app) => {
 	});
 	// the same services as OData V2, under /odata/v2/. At once: "listening" comes only from the command line
 	app.use(cov2ap({ target: `http://localhost:${port}`, registerOnListening: false }));
+	if (process.env.NODE_V8_COVERAGE) {
+		// the library's files as they are written, one by one: that is what the coverage is about
+		app.get("/resources/ui5/odata/vault/library-preload.js", (_, response) => response.sendStatus(404));
+		app.use("/resources", express.static(folder("../../ui5/src")));
+	}
 	app.use("/resources", express.static(folder("app/dist/resources")), express.static(resources));
 	app.use("/app", express.static(folder("app/dist")));
 });
@@ -38,6 +43,10 @@ cds.on("served", async () => {
 	service.prepend(() => service.before("CREATE", "Customers", async ({ data: customer }) => {
 		const { last } = await SELECT.one.from("shop.Customers").columns("max(ID) as last");
 		customer.ID ??= last + 1;
+	}));
+	const stock = await cds.connect.to("StockService");
+	stock.prepend(() => stock.before("CREATE", "Stock", ({ data: part }) => {
+		part.product ??= "Part 'new'";
 	}));
 });
 

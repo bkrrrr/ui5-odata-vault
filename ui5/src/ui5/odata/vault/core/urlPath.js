@@ -35,7 +35,6 @@ sap.ui.define([], () => {
 
 	/** A key value from a URL as the row has it: numbers and booleans unquoted. */
 	function typedKey(value, type) {
-		if (value === undefined) return undefined;
 		if (type === "Edm.Boolean") return value === "true";
 		if (/^Edm\.(?:Int16|Int32|Byte|SByte|Double|Single)$/.test(type ?? "")) return Number(value);
 		return value;

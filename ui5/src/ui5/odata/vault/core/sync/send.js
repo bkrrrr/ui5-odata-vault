@@ -1,14 +1,13 @@
 // Sends the changes, group by group, and finds out what became of each. Nothing is sent twice: a group is
 // marked before it goes out, and if the answer gets lost, the server is asked whether it arrived.
 sap.ui.define([
-	"../temporaryKeys", "../errors", "./accept", "./check", "./draft", "./path", "./requests"
-], (TemporaryKeys, Errors, Accept, Check, Draft, Path, Requests) => {
+	"../temporaryKeys", "./accept", "./check", "./draft", "./path", "./requests"
+], (TemporaryKeys, Accept, Check, Draft, Path, Requests) => {
 	"use strict";
 
 	const { isTemporary } = TemporaryKeys;
-	const { ODataError } = Errors;
 	const { accept, acceptFile } = Accept;
-	const { arrived, currentRow, judge } = Check;
+	const { arrived, currentRow, isGone, judge } = Check;
 	const { discardLeftover, draftOf, sendDraft } = Draft;
 	const { filePath } = Path;
 	const { requestsOf } = Requests;
@@ -135,8 +134,9 @@ sap.ui.define([
 			mark(group, "sending");
 			await this.#save();
 			const { error, rows, etag } = await this.#transmit(group);
-			if (error) await judge(this.#server, this.#data, group, error);
-			else this.#accept(group, rows, etag);
+			if (!error) this.#accept(group, rows, etag);
+			else if (await isGone(this.#server, this.#data, group)) this.#accept(group, group.map(() => null));
+			else await judge(this.#server, this.#data, group, error);
 		}
 
 		/** @returns {Promise<Result & { etag?: string | null }>} */
@@ -147,7 +147,6 @@ sap.ui.define([
 				if (root) return await sendDraft(this.#server, service, root, this.#save);
 				return await this.#server.send(requestsOf(this.#data, this.#changes, group));
 			} catch (error) {
-				if (!(error instanceof ODataError)) throw error;
 				if (isUnauthorized(error) && !root?.isOnServer) mark(group, "pending"); // it was not even looked at
 				await this.#save();
 				throw error;

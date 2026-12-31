@@ -89,6 +89,8 @@ Feature: Offline data
 		And I should see rows at the "table"
 			| Field | My Value            |
 			| Image | image/svg+xml, 1 KB |
+		When I press the link "Offline Data"
+		Then I should see "Not sent yet" in the row "File Changed"
 
 	Scenario: Changes made offline are sent by themselves
 		Given the device goes offline

@@ -48,9 +48,14 @@ sap.ui.define(["./Changes", "./emptyData", "./overlay"], (Changes, emptyData, Ov
 		/** What the store has @type {Map<string, any>} */
 		#saved = new Map();
 
-		/** @param {string} root  absolute, ending in "/" */
-		constructor(root) {
-			this.root = root;
+		/** @param {string} address  absolute */
+		constructor(address) {
+			this.root = address.endsWith("/") ? address : `${address}/`;
+		}
+
+		/** Whether an address is the service's own, or below it */
+		hasAddress(url) {
+			return `${url}/`.startsWith(this.root);
 		}
 
 		/** Takes everything from the store's entries @param {(metadata: string) => Promise<any>} dialectOf */
@@ -76,28 +81,28 @@ sap.ui.define(["./Changes", "./emptyData", "./overlay"], (Changes, emptyData, Ov
 		 */
 		async save(store, parts) {
 			const next = Object.assign(new Service(this.root), { ...this, ...parts }), entries = next.#entries();
+			const view = overlay(/** @type {Data} */ (next.data), next.changes); // first: they may not fit together
 			const isSaved = ([key, value]) => {
 				const old = this.#saved.get(key);
 				return old !== undefined && (old === value || !!IS_SAME[key.slice(0, key.indexOf("|"))]?.(old, value));
 			};
 			const removed = [...this.#saved.keys()].filter((key) => !entries.has(key));
 			await store.write([...entries].filter((entry) => !isSaved(entry)), removed);
-			Object.assign(this, parts);
+			Object.assign(this, parts, { view });
 			this.#saved = entries;
-			this.view = this.data && overlay(this.data, this.changes);
 		}
 
 		/** What the store holds of it: key → value */
 		#entries() {
-			const { root, data } = this;
+			const { root } = this, data = /** @type {Data} */ (this.data);
 			/** @returns {[string, any]} */
 			const entry = (kind, id, value) => [`${kind}|${root}|${id}`, value];
 			return new Map([
 				entry("metadata", "", this.metadata),
 				...[...this.definitions].map(([name, definition]) => entry("fetch", name, definition)),
-				...[...data?.sets ?? []].flatMap(([set, rows]) => [...rows]
+				...[...data.sets].flatMap(([set, rows]) => [...rows]
 					.map(([key, stored]) => entry("row", `${set}|${key}`, { set, key, stored }))),
-				...[...data?.media ?? []].map(([id, media]) => {
+				...[...data.media].map(([id, media]) => {
 					const at = id.indexOf("|");
 					return entry("media", id, { set: id.slice(0, at), key: id.slice(at + 1), media });
 				}),

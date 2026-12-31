@@ -19,13 +19,8 @@ sap.ui.define([
 	function sort(data, set, rows, orderby) {
 		const byKey = data.info(set).keys.map((k) => ({ path: [k], descending: false }));
 		const order = [...parseOrderby(orderby), ...byKey].map((o) => ({ ...o, type: data.typeOf(set, o.path) }));
-		const compareBy = (a, b) => {
-			for (const [i, { type, descending }] of order.entries()) {
-				const result = compareForSort(a[i], b[i], type);
-				if (result) return descending ? -result : result;
-			}
-			return 0;
-		};
+		const compareBy = (a, b) => order.reduce((result, { type, descending }, i) => (
+			result || compareForSort(a[i], b[i], type) * (descending ? -1 : 1)), 0);
 		return rows.map((row) => ({ row, by: order.map(({ path }) => data.read(set, row, path)) }))
 			.sort((a, b) => compareBy(a.by, b.by)).map(({ row }) => row);
 	}

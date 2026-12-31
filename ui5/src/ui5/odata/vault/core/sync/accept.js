@@ -20,7 +20,6 @@ sap.ui.define(["../media", "../overlay", "../saved", "./requests"], (Media, Over
 		data.aliases.set(`${set}|${key}`, next);
 		const old = data.keyFields(set, key);
 		for (const change of changes.list) {
-			if (change.parent?.set === set && change.parent.key === key) change.parent.key = next;
 			if (change.kind === "upload" && change.set === set && change.key === key) change.key = next;
 			renameReferences(data, change, { set, old, row });
 		}

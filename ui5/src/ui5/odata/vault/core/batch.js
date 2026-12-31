@@ -5,7 +5,7 @@ sap.ui.define(["./multipart"], (Multipart) => {
 	const { httpMessage, parseMultipart } = Multipart;
 
 	const TEXTS = { 200: "OK", 201: "Created", 204: "No Content", 400: "Bad Request", 404: "Not Found", 409: "Conflict",
-		412: "Precondition Failed", 501: "Not Implemented", 504: "Gateway Timeout" };
+		501: "Not Implemented", 504: "Gateway Timeout" };
 
 	/**
 	 * @typedef {object} PartRequest
@@ -47,7 +47,7 @@ sap.ui.define(["./multipart"], (Multipart) => {
 		const linesOf = (headers) => Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`).join("");
 		const own = { "Content-Type": "application/http", "Content-Transfer-Encoding": "binary", ...id && { "Content-ID": id } };
 		return `--${boundary}\r\n${linesOf(own)}\r\n`
-			+ `HTTP/1.1 ${answer.status} ${TEXTS[answer.status] ?? ""}\r\n${linesOf(answer.headers)}\r\n${answer.body}\r\n`;
+			+ `HTTP/1.1 ${answer.status} ${TEXTS[answer.status]}\r\n${linesOf(answer.headers)}\r\n${answer.body}\r\n`;
 	}
 
 	/**

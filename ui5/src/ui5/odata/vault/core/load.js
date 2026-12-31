@@ -97,7 +97,7 @@ sap.ui.define([
 	async function load(remote, source, definition) {
 		const { set, filter = "", expand } = definition, wanted = mediaFields(source.data, definition);
 		const query = Object.entries({ $filter: filter, $expand: expand }).filter(([, value]) => value)
-			.map(([name, value]) => `${name}=${encodeURIComponent(value ?? "")}`).join("&");
+			.map(([name, value]) => `${name}=${encodeURIComponent(/** @type {string} */ (value))}`).join("&");
 		const loader = new RowLoader(remote, source);
 		const list = await loader.pages(set, `${source.root}${set}${query && `?${query}`}`);
 		for (const raw of list) await loader.take(set, raw);
@@ -108,8 +108,7 @@ sap.ui.define([
 
 	/** The stored rows that other definitions still want */
 	function keepRows(data, old, isKept) {
-		for (const [set, rows] of old?.sets ?? []) {
-			if (!data.meta.sets[set]) continue; // the service no longer has it
+		for (const [set, rows] of old.sets) {
 			for (const [key, stored] of rows) {
 				const from = stored.from.filter(isKept);
 				if (from.length) data.put(set, key, { ...stored, from });
@@ -147,16 +146,17 @@ sap.ui.define([
 	 * @returns {{ data: Data, definitions: Map<string, Definition> }}
 	 */
 	function merge(service, { dialect }, loaded) {
+		const old = /** @type {Data} */ (service.data);
 		const media = new Map(loaded.map((l) => [l.definition.name, l.media]));
 		const definitions = new Map(service.definitions);
 		for (const { definition } of loaded) definitions.set(definition.name, definition);
 		const data = emptyData(dialect, definitions.values());
-		keepRows(data, service.data, (name) => definitions.has(name) && !media.has(name));
+		keepRows(data, old, (name) => definitions.has(name) && !media.has(name));
 		for (const one of loaded) putRows(data, one);
 		for (const definition of definitions.values()) {
-			putMedia(data, definition, media.get(definition.name) ?? service.data?.media ?? new Map());
+			putMedia(data, definition, media.get(definition.name) ?? old.media);
 		}
-		data.aliases = service.data?.aliases ?? data.aliases;
+		data.aliases = old.aliases;
 		return { data, definitions };
 	}
 

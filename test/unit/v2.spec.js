@@ -1,9 +1,8 @@
 // OData V2: the vault's answers must be the server's, as for V4 in engine.spec.js.
-import { expect, test } from "@playwright/test";
-import { ROOT_V2, openVault } from "./vault.js";
+import { expect, test } from "../counting/page.js";
+import { ORDERS_V2, guid, openVault } from "./vault.js";
 
 const enc = encodeURIComponent;
-const guid = (kind, n) => `${String(kind).padStart(8, "0")}-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ORDER = `Orders(guid'${guid(1, 4)}')`;
 const list = (options) => `Orders?${Object.entries(options).map(([k, v]) => `$${k}=${enc(v)}`).join("&")}`;
 const filter = (text) => list({ filter: text, orderby: "number", select: "number" });
@@ -22,6 +21,7 @@ const SAME = [
 	list({ expand: "customer", select: "ID,number,customer/ID,customer/name", orderby: "number", top: 6 }),
 	list({ orderby: "number", top: 3 }),
 	ORDER, `${ORDER}?$expand=customer`, `${ORDER}/items?$orderby=position`, `${ORDER}/customer`, `${ORDER}/title`,
+	list({ filter: "number eq 1003", format: "json" }), list({ select: "number,items", expand: "items", filter: "number eq 1003" }),
 	"Orders/$count", `Orders/$count?$filter=${enc("status eq 'O'")}`, "Customers(2)", `Orders(guid'${guid(9, 9)}')`
 ];
 
@@ -36,26 +36,45 @@ function strip(value) {
 }
 const plain = ({ status, body }) => ({ status, body: status >= 400 ? null : strip(body) });
 
-test("V2: the engine answers like the server", async ({ baseURL }) => {
-	const { vault, scope, get } = await openVault({ baseURL, services: [ROOT_V2] });
+test("V2: the engine answers like the server", async ({ page }) => {
+	const { vault, online, get, send } = await openVault(page, { service: ORDERS_V2 });
 	await vault.fetch("Orders", { expand: "items,customer" });
 	await vault.fetch("Customers");
-	expect(vault.state.sets.filter((s) => !s.with).map((s) => [s.set, s.rows])).toEqual([["Orders", 47], ["Customers", 6]]);
+	expect((await vault.state()).sets.filter((s) => !s.with).map((s) => [s.set, s.rows])).toEqual([["Orders", 47], ["Customers", 6]]);
 	for (const path of SAME) {
-		const name = decodeURIComponent(path), url = `${ROOT_V2}${path}`;
+		const name = decodeURIComponent(path), url = `${ORDERS_V2}${path}`;
 		await test.step(name, async () => {
-			scope.navigator.onLine = true;
-			const online = await get(url);
-			for (let next = online.body?.d?.__next; next;) {
-				const page = await get(next);
-				online.body.d.results.push(...page.body.d.results);
-				next = page.body.d.__next;
+			await online(true);
+			const there = await get(url);
+			for (let next = there.body?.d?.__next; next;) {
+				const more = await get(next);
+				there.body.d.results.push(...more.body.d.results);
+				next = more.body.d.__next;
 			}
-			scope.navigator.onLine = false;
-			expect.soft(plain(await get(url)), name).toEqual(plain(online));
+			await online(false);
+			expect.soft(plain(await get(url)), name).toEqual(plain(there));
 		});
 	}
-	const { status, body } = await get(`${ROOT_V2}Notes`);
+	const { status, body } = await get(`${ORDERS_V2}Notes`);
 	expect([status, body.error.message.value]).toEqual([504, "Not in the offline data: the list Notes"]);
-	expect((await get(`${ROOT_V2}${ORDER}/$links/items`)).status).toBe(501);
+	const wrong = {
+		400: ["Orders?$expand=nothing", filter("pickup eq time'10:00'")], 404: ["Nothing(1)"],
+		501: ["Nothing", `${ORDER}/$links/items`, "Orders?$count=true", filter("title eq X'00'")]
+	};
+	for (const [code, paths] of Object.entries(wrong)) {
+		for (const path of paths) expect.soft([path, (await get(`${ORDERS_V2}${path}`)).status]).toEqual([path, Number(code)]);
+	}
+	const NOTHING = `${ORDERS_V2}Orders(guid'${guid(1, 7)}')`; // no title, no customer
+	expect(await get(`${NOTHING}/title`)).toEqual({ status: 200, body: { d: { title: null } } });
+	expect(await get(`${ORDERS_V2}Orders(guid'${guid(1, 1)}')/customer`)).toEqual({ status: 200, body: { d: null } });
+	expect((await send("PUT", `${ORDERS_V2}${ORDER}`, { title: "x" })).status).toBe(501);
+});
+
+test("what is not there, without the server", async ({ page }) => {
+	const { vault, online, get, sendText } = await openVault(page, { service: ORDERS_V2 });
+	await vault.fetch("Orders");
+	await online(false);
+	expect((await get("Nothing")).status).toBe(501);
+	expect((await get("Orders(number=1)")).status).toBe(400);
+	expect((await sendText("$batch", "no parts", "multipart/mixed")).body).not.toContain("HTTP/1.1");
 });

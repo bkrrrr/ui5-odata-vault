@@ -1,11 +1,11 @@
 // The way to the server: the vault's own requests, and those of UI5's models that work for it.
 sap.ui.define([
-	"./dialect/v2", "./dialect/v4", "./errors", "./http", "./media", "./metadata"
-], (v2, v4, Errors, Http, Media, Metadata) => {
+	"./dialect/v2", "./dialect/v4", "./errors", "./headers", "./media", "./metadata"
+], (v2, v4, Errors, Headers, Media, Metadata) => {
 	"use strict";
 
 	const { ODataError } = Errors;
-	const { METADATA_HEADERS, OWN_HEADER } = Http;
+	const { METADATA_HEADERS, OWN_HEADER } = Headers;
 	const { fromBase64, toBase64 } = Media;
 	const { fromV2, fromV4 } = Metadata;
 
@@ -48,6 +48,10 @@ sap.ui.define([
 			return null;
 		}
 	}
+
+	/** @param {Response} response  an error @returns {Promise<Failure>} */
+	const failureOf = async (response) => (
+		{ status: response.status, message: messageOf(await response.text()) ?? `HTTP ${response.status}` });
 
 	const unreachable = (message) => new ODataError(0, `The server cannot be reached (${message})`);
 	const later = ({ status, message }) => (status ? new ODataError(status, message) : unreachable(message));
@@ -115,16 +119,15 @@ sap.ui.define([
 			return isThere;
 		}
 
-		async text(service, url) {
-			const response = await this.#raw(service, url), text = await response.text();
-			if (response.ok) return text;
-			throw new ODataError(response.status, messageOf(text) || response.statusText || `HTTP ${response.status}`);
+		async text(service, url, headers = {}) {
+			const response = await this.#raw(service, url, { headers });
+			if (response.ok) return response.text();
+			const { status, message } = await failureOf(response);
+			throw new ODataError(status, message);
 		}
 
-		async metadata({ root }) {
-			const response = await this.#raw({ data: null }, `${root}$metadata`, { headers: { Accept: "application/xml" } });
-			if (response.ok) return response.text();
-			throw new ODataError(response.status, response.statusText || `HTTP ${response.status}`);
+		metadata({ root }) {
+			return this.text({ data: null }, `${root}$metadata`, { Accept: "application/xml" });
 		}
 
 		/** @returns {Promise<Medium | null | undefined>}  null: there is none; undefined: refused */
@@ -135,8 +138,8 @@ sap.ui.define([
 				console.warn(`ui5-odata-vault: ${url} is not kept: HTTP ${response.status}`);
 				return undefined;
 			}
-			const type = response.headers.get("Content-Type") ?? "application/octet-stream";
-			return { type, data: toBase64(new Uint8Array(await response.arrayBuffer())) };
+			const file = await response.blob();
+			return { type: file.type, data: toBase64(new Uint8Array(await file.arrayBuffer())) };
 		}
 
 		async #fetchToken(service) {
@@ -159,17 +162,17 @@ sap.ui.define([
 				headers: { ...medium && { "Content-Type": medium.type }, ...etag && { "If-Match": etag } }
 			});
 			if (response.ok) return { etag: response.headers.get("ETag") };
-			const { status } = response, error = { status, message: messageOf(await response.text()) ?? `HTTP ${status}` };
-			if (LATER.has(status)) throw later(error);
+			const error = await failureOf(response);
+			if (LATER.has(error.status)) throw later(error);
 			return { error };
 		}
 
 		async #readRow(service, path) {
 			const response = await this.#raw(service, `${service.root}${path}`);
-			if (response.status === 404) return null;
-			const { status } = response, text = await response.text();
-			if (!response.ok) throw new ODataError(status, messageOf(text) ?? `HTTP ${status}`);
-			return text ? JSON.parse(text) : null;
+			if (response.status === 404 || response.status === 204) return null;
+			if (response.ok) return response.json();
+			const { status, message } = await failureOf(response);
+			throw new ODataError(status, message);
 		}
 
 		// ---------- UI5's models ----------
@@ -210,7 +213,7 @@ sap.ui.define([
 		 * @returns {Promise<Server & { close(): void }>}
 		 */
 		async connect(service) {
-			const { root, metadata, data } = service, version = data?.meta.version ?? "4.0";
+			const { root, metadata, data } = service, { version } = data.meta;
 			await this.#fetchToken(service);
 			this.#documents.set(root, metadata);
 			const connection = this.#models.connect({ serviceUrl: root, version, headers: this.#ownHeaders });

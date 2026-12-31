@@ -1,14 +1,14 @@
 // The app's requests answered from the stored data.
 sap.ui.define([
-	"./batch", "./engine", "./errors", "./overlay", "./http", "./write"
-], (Batch, Engine, Errors, Overlay, Http, write) => {
+	"./batch", "./engine", "./errors", "./overlay", "./headers", "./write"
+], (Batch, Engine, Errors, Overlay, Headers, write) => {
 	"use strict";
 
 	const { READING, batchAnswer, batchRequests, isBatch } = Batch;
 	const { answer, errorAnswer, read } = Engine;
 	const { notStored, unsupported } = Errors;
 	const { Work, overlay } = Overlay;
-	const { METADATA_HEADERS } = Http;
+	const { METADATA_HEADERS } = Headers;
 
 	/** Changes are kept if all of them could be made, or if they cannot go to the server instead (`isFinal`) */
 	class LocalAnswer {
@@ -60,7 +60,8 @@ sap.ui.define([
 		#inner(part) {
 			const { root } = this.#service, { href } = new URL(part.url, root);
 			if (!this.#view) throw notStored(root);
-			return this.#view.dialect.request({ ...part, url: href.startsWith(root) ? href.slice(root.length) : part.url });
+			if (!href.startsWith(root)) throw unsupported(part.url);
+			return this.#view.dialect.request({ ...part, url: href.slice(root.length) });
 		}
 
 		#read(part) {

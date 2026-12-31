@@ -8,8 +8,10 @@ sap.ui.define([], () => {
 	const REMOVE = "DELETE FROM entries WHERE key = ?;";
 
 	/** The plugin, if the app is a packaged one and has it */
-	const sqlitePlugin = (scope = globalThis) => (scope.Capacitor?.isNativePlatform?.()
-		? scope.Capacitor.Plugins?.CapacitorSQLite ?? null : null);
+	const sqlitePlugin = () => {
+		const { Capacitor } = /** @type {any} */ (globalThis);
+		return Capacitor?.isNativePlatform() ? Capacitor.Plugins.CapacitorSQLite : undefined;
+	};
 
 	/**
 	 * @param {string} database  its name, one per app
@@ -41,7 +43,7 @@ sap.ui.define([], () => {
 				];
 				if (set.length) await plugin.executeSet({ database, set, transaction: true, readonly: false, returnMode: "no" });
 			},
-			close: () => plugin.closeConnection({ database, readonly: false }).catch(() => {})
+			close: () => plugin.closeConnection({ database, readonly: false })
 		};
 	}
 

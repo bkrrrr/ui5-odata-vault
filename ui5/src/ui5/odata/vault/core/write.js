@@ -4,7 +4,7 @@ sap.ui.define(["./drafts", "./engine", "./errors", "./media", "./rows"], (Drafts
 
 	const { activate, draftAction, edit, saveOnServer } = Drafts;
 	const { answer, entityAnswer, locate, parseUrl } = Engine;
-	const { ODataError, notStored, unsupported } = Errors;
+	const { ODataError, expected, notStored, unsupported } = Errors;
 	const { toBase64 } = Media;
 	const { canDraft, checkNoDraft, createRow, fieldsOf, removeRow, updateRow, upload } = Rows;
 
@@ -14,7 +14,7 @@ sap.ui.define(["./drafts", "./engine", "./errors", "./media", "./rows"], (Drafts
 		try {
 			return entityAnswer(view, { set, row }, options, status);
 		} catch (error) {
-			if (!(error instanceof ODataError) || !options.$expand) throw error;
+			expected(error);
 			return entityAnswer(view, { set, row }, { $select: options.$select ?? "*" }, status);
 		}
 	}
@@ -32,9 +32,8 @@ sap.ui.define(["./drafts", "./engine", "./errors", "./media", "./rows"], (Drafts
 	}
 
 	function putFile(work, { method, headers, body }, { set, row, field }) {
-		const bytes = typeof body === "string" ? new TextEncoder().encode(body) : body ?? new Uint8Array();
 		const medium = method === "PUT"
-			? { type: headers?.["content-type"] || "application/octet-stream", data: toBase64(bytes) } : null;
+			? { type: headers?.["content-type"] || "application/octet-stream", data: toBase64(body) } : null;
 		checkNoDraft(work, set, row);
 		upload(work, { set, key: work.data.keyOf(set, row) }, field, medium);
 		return answer(204, null);

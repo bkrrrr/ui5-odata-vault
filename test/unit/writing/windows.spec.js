@@ -1,11 +1,11 @@
 // Two windows of the app, one store. A feature has one page: this is the step library's API with two of them.
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../../counting/page.js";
 import { Ui5Page } from "ui5-playwright-gherkin/page";
 import { goOffline, goOnline } from "../network.js";
 
-test("two windows see each other's changes and send each of them once", async ({ context, request, baseURL }) => {
+test("two windows see each other's changes and send each of them once", async ({ page, secondPage, request, baseURL }) => {
 	expect((await request.post("/test/reset")).status()).toBe(204);
-	const windows = [await context.newPage(), await context.newPage()].map((page) => new Ui5Page(page, { baseURL }));
+	const windows = [page, secondPage].map((window) => new Ui5Page(window, { baseURL }));
 	const each = async (work) => {
 		for (const ui5 of windows) await work(ui5);
 	};

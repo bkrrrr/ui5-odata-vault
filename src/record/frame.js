@@ -48,7 +48,6 @@ function wrapXhr(win, take) {
 
 /** @param {Set<Promise<void>>} reading  answers whose copy is still being read */
 function wrapFetch(win, take, reading) {
-	if (!win.fetch) return;
 	const original = win.fetch.bind(win);
 	win.fetch = async (input, init = {}) => {
 		const answer = await original(input, init), type = answer.headers.get("content-type") ?? "";

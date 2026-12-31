@@ -6,7 +6,7 @@ sap.ui.define([
 
 	const { temporaryKey } = TemporaryKeys;
 	const { ODataError, refused, unsupported } = Errors;
-	const { isDraftSet } = Metadata;
+	const { isDraftSet, isInside } = Metadata;
 	const { fileFields, withChildren } = Overlay;
 	const { keyAs } = Saved;
 
@@ -172,8 +172,14 @@ sap.ui.define([
 	}
 
 	/** The fields by which a row belongs to its parent */
-	function setReferences(data, row, parent) {
-		for (const [own, other] of data.info(parent.set).joins[parent.nav] ?? []) row[other] = parent.row[own];
+	const referencesTo = (data, { set, nav, row }) => Object.fromEntries(
+		(data.info(set).joins[nav] ?? []).map(([own, other]) => [other, row[own]]));
+
+	/** Whether the rows of a list are parts of its row. If the service names no parts at all, any may be one */
+	function isPart(data, { set, nav }) {
+		const { sets } = data.meta;
+		return isInside(sets, set, nav) || !data.info(set).joins[nav]
+			|| !Object.values(sets).some(({ cascade }) => cascade.length);
 	}
 
 	/** Makes the keys the app did not give. @returns {object} those that are sent: a repeated POST is noticed by them */
@@ -198,12 +204,16 @@ sap.ui.define([
 	 * @returns {Record<string, any>} the row
 	 */
 	function createRow(work, set, given, parent = null) {
+		// a service takes only its parts together with a new row
+		if (parent && !isPart(work.data, parent)) {
+			return createRow(work, set, { ...given, ...referencesTo(work.data, parent) });
+		}
 		const { data, changes } = work, { fields, nested } = fieldsOf(data, set, given);
 		/** @type {Record<string, any>} */
 		const row = { ...emptyRow(data.info(set)), ...fields };
 		setDraftFields(data, set, row, parent);
 		const place = placeOf(work, set, row, parent);
-		if (parent) setReferences(data, row, parent);
+		if (parent) Object.assign(row, referencesTo(data, parent));
 		Object.assign(fields, addKeys(data, set, row, changes.nextId));
 		const key = data.keyOf(set, row);
 		if (data.get(set, key)) throw new ODataError(409, `${set} ${key} exists already`);
@@ -217,6 +227,7 @@ sap.ui.define([
 		const { data } = work;
 		for (const [nav, children] of Object.entries(nested).filter(([, list]) => list.length)) {
 			if (!data.info(set).joins[nav]) throw unsupported(`creating ${set} with ${nav}: nothing connects them`);
+			if (!isPart(data, { set, nav })) throw unsupported(`creating ${set} with ${nav}: no part of it`);
 			for (const child of children) createRow(work, data.navigation(set, nav).set, child, { set, key, row, nav });
 		}
 	}

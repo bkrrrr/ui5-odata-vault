@@ -15,11 +15,18 @@ sap.ui.define([], () => {
 		}
 	}
 
+	/** For a catch: what the vault did not throw itself is a bug, and must not be covered up */
+	function expected(error) {
+		/* v8 ignore next */
+		if (!(error instanceof ODataError)) throw error;
+		return error;
+	}
+
 	const unsupported = (what) => new ODataError(501, `Not possible with offline data: ${what}`);
 	/** Data that was never fetched, so nobody knows here whether it exists */
 	const notStored = (what) => new ODataError(504, `Not in the offline data: ${what}`);
 	/** The device does not allow it, and the server cannot know why */
 	const refused = (message) => new ODataError(409, message, { final: true });
 
-	return { ODataError, unsupported, notStored, refused };
+	return { ODataError, expected, unsupported, notStored, refused };
 });

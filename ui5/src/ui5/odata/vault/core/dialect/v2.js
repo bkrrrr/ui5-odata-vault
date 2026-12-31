@@ -2,7 +2,7 @@
 sap.ui.define(["../errors", "./v2Url", "./v2Values"], (Errors, V2Url, V2Values) => {
 	"use strict";
 
-	const { ODataError, unsupported } = Errors;
+	const { unsupported } = Errors;
 	const { pathOf, queryOf } = V2Url;
 	const { TYPES, duration, toInner, toWire } = V2Values;
 
@@ -36,13 +36,8 @@ sap.ui.define(["../errors", "./v2Url", "./v2Values"], (Errors, V2Url, V2Values) 
 				{ ...set, properties: mapped(set.properties, (type) => TYPES[type] ?? type) })) };
 		}
 
-		#info(set) {
-			if (!this.#sets[set]) throw new ODataError(404, `There is no entity set "${set}"`);
-			return this.#sets[set];
-		}
-
 		typeOf(set, field) {
-			return this.#info(set).properties[field];
+			return this.#sets[set].properties[field];
 		}
 
 		literal(value, type) {
@@ -53,7 +48,7 @@ sap.ui.define(["../errors", "./v2Url", "./v2Values"], (Errors, V2Url, V2Values) 
 
 		/** @returns {any} */
 		row(set, json) {
-			const { properties, navigation } = this.#info(set), { __metadata: metadata, ...raw } = json.d ?? json;
+			const { properties, navigation } = this.#sets[set], { __metadata: metadata, ...raw } = json.d ?? json;
 			const fields = Object.entries(raw).flatMap(([name, value]) => (navigation[name]
 				? this.#nestedRows(navigation[name].set, name, value) : [[name, toInner(value, properties[name])]]));
 			return { ...metadata?.etag && { "@odata.etag": metadata.etag }, ...Object.fromEntries(fields) };
@@ -85,7 +80,7 @@ sap.ui.define(["../errors", "./v2Url", "./v2Values"], (Errors, V2Url, V2Values) 
 
 		/** What the app sends: no links to other entities, they would be lost */
 		#given(set, body) {
-			const { navigation } = this.#info(set);
+			const { navigation } = this.#sets[set];
 			const isLink = ([name, value]) => navigation[name]
 				&& [listIn(value) ?? value].flat().some((child) => child?.__metadata?.uri);
 			const link = Object.entries(body).find(isLink);
@@ -99,13 +94,13 @@ sap.ui.define(["../errors", "./v2Url", "./v2Values"], (Errors, V2Url, V2Values) 
 
 		/** What a change sends */
 		body(set, body) {
-			const { properties, navigation } = this.#info(set);
+			const { properties, navigation } = this.#sets[set];
 			return Object.fromEntries(Object.entries(body).map(([name, value]) => [name, navigation[name]
 				? value.map((child) => this.body(navigation[name].set, child)) : toWire(value, properties[name])]));
 		}
 
 		#address(set, row) {
-			const { keys, properties } = this.#info(set);
+			const { keys, properties } = this.#sets[set];
 			const values = keys.map((k) => encodeURIComponent(this.literal(row[k], properties[k])));
 			const parts = keys.length > 1 ? values.map((value, i) => `${keys[i]}=${value}`) : values;
 			return `${this.#root}${set}(${parts.join(",")})`;
@@ -113,7 +108,7 @@ sap.ui.define(["../errors", "./v2Url", "./v2Values"], (Errors, V2Url, V2Values) 
 
 		/** @returns {any} */
 		#wire(set, stored) {
-			const { properties, navigation, type } = this.#info(set), uri = this.#address(set, stored);
+			const { properties, navigation, type } = this.#sets[set], uri = this.#address(set, stored);
 			const etag = stored["@odata.etag"];
 			const fields = Object.entries(stored).filter(([name]) => name in properties)
 				.map(([name, value]) => [name, toWire(value, properties[name])]);
@@ -130,7 +125,7 @@ sap.ui.define(["../errors", "./v2Url", "./v2Values"], (Errors, V2Url, V2Values) 
 
 		/** The content of an answer; without a body: a property or navigation without a value */
 		#content(json, { set, property }) {
-			if (property) return { [property]: toWire(json?.value ?? null, this.#info(set).properties[property]) };
+			if (property) return { [property]: toWire(json?.value ?? null, this.#sets[set].properties[property]) };
 			if (!Array.isArray(json?.value)) return json && this.#wire(set, json);
 			const count = json["@odata.count"], results = json.value.map((row) => this.#wire(set, row));
 			return { results, ...count !== undefined && { __count: String(count) } };
