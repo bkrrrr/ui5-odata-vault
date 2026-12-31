@@ -8,3 +8,5 @@ export { pairBatch } from "./batch.js";
 export { parseMultipart } from "./shared.js";
 export { defaultMockPaths, mockFiles } from "./files.js";
 export { watchFrameData } from "./frame.js";
+
+/** @typedef {import("./collect.js").RecordedService} RecordedService */

@@ -1,11 +1,12 @@
 // What is on the device and how old it is, and the changes that are not sent yet: the target of the app's route
 // "offlineData".
 sap.ui.define([
-	"sap/m/MessageBox", "sap/ui/core/Lib", "sap/ui/core/mvc/Controller", "sap/ui/model/resource/ResourceModel", "./Vault"
-], (MessageBox, Library, Controller, ResourceModel, Vault) => {
+	"sap/m/MessageBox", "sap/ui/core/Lib", "sap/ui/core/mvc/Controller", "sap/ui/model/resource/ResourceModel", "./formatters", "./Vault"
+], (MessageBox, Library, Controller, ResourceModel, formatters, Vault) => {
 	"use strict";
 
 	return Controller.extend("ui5.odata.vault.OfflineData", {
+		...formatters,
 		onInit() {
 			this.bundle = Library.getResourceBundleFor("ui5.odata.vault");
 			this.getView().setModel(new ResourceModel({ bundle: this.bundle }), "i18n");

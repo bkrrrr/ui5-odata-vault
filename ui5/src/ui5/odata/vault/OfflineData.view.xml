@@ -55,8 +55,8 @@
 								<items>
 									<ColumnListItem type="Navigation" press=".onOpen" vAlign="Middle">
 										<ObjectIdentifier title="{vault>title}" text="{vault>set}"/>
-										<Text text="{vault>kindText}"/>
-										<ObjectStatus text="{vault>status/text}" state="{vault>status/state}"/>
+										<Text text="{ path: 'vault>kind', formatter: '.kindText' }"/>
+										<ObjectStatus text="{ parts: [{path: 'vault>status/kind'}, {path: 'vault>status/count'}], formatter: '.statusText' }" state="{vault>status/state}"/>
 									</ColumnListItem>
 								</items>
 							</Table>
@@ -82,7 +82,7 @@
 								<items>
 									<ColumnListItem vAlign="Middle">
 										<ObjectIdentifier title="{vault>name}"/>
-										<ObjectStatus text="{vault>status/text}" state="{vault>status/state}"/>
+										<ObjectStatus text="{ parts: [{path: 'vault>status/kind'}, {path: 'vault>status/count'}], formatter: '.statusText' }" state="{vault>status/state}"/>
 										<Text text="{vault>rows}"/>
 										<Text text="{
 											path: 'vault>fetchedAt', type: 'DateTimeOffset', constraints: { V4: true, precision: 3 },
