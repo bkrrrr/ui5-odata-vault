@@ -11,7 +11,7 @@ sap.ui.define([
 	const { IndicationColor, ValueState } = coreLibrary;
 	const model = new JSONModel({
 		online: true, busy: false, problem: null, version: 0, lastFetch: null, sets: [],
-		pending: 0, conflicts: 0, drafts: 0, changes: [], status: { kind: "", count: 0, state: "None" }
+		pending: 0, conflicts: 0, drafts: 0, changes: [], status: { text: "", state: "None" }
 	});
 	model.setDefaultBindingMode(BindingMode.OneWay);
 	let starting = null;
@@ -55,27 +55,31 @@ sap.ui.define([
 		}
 	}
 
-	// What a status says is a kind and a count; the view turns them into words (formatters.js), in its own language.
-	/** For a tag: a status only when offline data needs attention */
+	/** For a tag: a text only when offline data needs attention */
 	function statusOf({ online, pending, conflicts }) {
+		const bundle = Library.getResourceBundleFor("ui5.odata.vault");
 		if (conflicts) {
-			return { kind: "toDecide", count: conflicts, state: IndicationColor.Indication12 };
+			return { text: bundle.getText("toDecide", [conflicts]), state: IndicationColor.Indication12 };
 		}
 		if (pending) {
-			return { kind: "unsent", count: pending, state: online ? IndicationColor.Indication15 : IndicationColor.Indication13 };
+			return {
+				text: bundle.getText("unsent", [pending]),
+				state: online ? IndicationColor.Indication15 : IndicationColor.Indication13
+			};
 		}
-		return online ? { kind: "", count: 0, state: "None" } : { kind: "offline", count: 0, state: IndicationColor.Indication13 };
+		return online ? { text: "", state: "None" } : { text: bundle.getText("offline"), state: IndicationColor.Indication13 };
 	}
 
 	function statusOfSet({ fetchedAt, pending, conflicts }) {
+		const bundle = Library.getResourceBundleFor("ui5.odata.vault");
 		if (conflicts) {
-			return { kind: "toDecide", count: conflicts, state: ValueState.Error };
+			return { text: bundle.getText("toDecide", [conflicts]), state: ValueState.Error };
 		}
 		if (pending) {
-			return { kind: "unsent", count: pending, state: ValueState.Information };
+			return { text: bundle.getText("unsent", [pending]), state: ValueState.Information };
 		}
-		return fetchedAt ? { kind: "synced", count: 0, state: ValueState.Success }
-			: { kind: "notLoaded", count: 0, state: ValueState.Warning };
+		return fetchedAt ? { text: bundle.getText("synced"), state: ValueState.Success }
+			: { text: bundle.getText("notLoaded"), state: ValueState.Warning };
 	}
 
 	const CHANGE_STATES = {
@@ -85,10 +89,16 @@ sap.ui.define([
 		unclear: ValueState.Warning
 	};
 
-	/** A change's reason: the library's text (reasonKey, translated by the view) or the server's own message */
-	function textsOf({ state, deleted, message }) {
-		const reasonKey = { conflict: deleted ? "conflictDeleted" : "conflictChanged", unclear: "unclearReason" }[state] ?? null;
-		return { reasonKey, reason: reasonKey ? null : (message ?? null), status: { state: CHANGE_STATES[state] } };
+	/** A change in words */
+	function textsOf({ kind, state, deleted, message }) {
+		const bundle = Library.getResourceBundleFor("ui5.odata.vault");
+		const reasons = {
+			conflict: bundle.getText(deleted ? "conflictDeleted" : "conflictChanged"), unclear: bundle.getText("unclearReason")
+		};
+		return {
+			kindText: bundle.getText(`kind_${kind}`), reason: reasons[state] ?? message,
+			status: { text: bundle.getText(state), state: CHANGE_STATES[state] }
+		};
 	}
 
 	function show(state) {

@@ -16,8 +16,8 @@
 					<tnt:NavigationList>
 						<tnt:NavigationListItem key="offlineData" icon="sap-icon://synchronize" text="{i18n>offlineData}">
 							<tnt:tag>
-								<ObjectStatus inverted="true" text="{ parts: [{path: 'vault>/status/kind'}, {path: 'vault>/status/count'}], formatter: '.tagText' }" state="{vault>/status/state}"
-									visible="{= !!${vault>/status/kind} }"/>
+								<ObjectStatus inverted="true" text="{vault>/status/text}" state="{vault>/status/state}"
+									visible="{= !!${vault>/status/text} }"/>
 							</tnt:tag>
 						</tnt:NavigationListItem>
 					</tnt:NavigationList>

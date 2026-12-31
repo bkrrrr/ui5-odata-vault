@@ -16,8 +16,8 @@
 		<f:header>
 			<f:DynamicPageHeader>
 				<HBox wrap="Wrap" columnGap="2rem" rowGap="0.5rem">
-					<ObjectStatus title="{i18n>statusColumn}" text="{ path: 'change>/state', formatter: '.stateText' }" state="{change>/status/state}"/>
-					<ObjectStatus title="{i18n>kindColumn}" text="{ path: 'change>/kind', formatter: '.kindText' }"/>
+					<ObjectStatus title="{i18n>statusColumn}" text="{change>/status/text}" state="{change>/status/state}"/>
+					<ObjectStatus title="{i18n>kindColumn}" text="{change>/kindText}"/>
 					<ObjectStatus title="{i18n>entityColumn}" text="{change>/set}"/>
 				</HBox>
 			</f:DynamicPageHeader>
@@ -25,7 +25,7 @@
 		<f:content>
 			<VBox>
 				<MessageStrip id="reason" class="sapUiSmallMarginBottom" type="{= ${change>/state} === 'unclear' ? 'Warning' : 'Error' }"
-					showIcon="true" text="{ parts: [{path: 'change>/reasonKey'}, {path: 'change>/reason'}], formatter: '.reasonText' }" visible="{= !!${change>/reasonKey} || !!${change>/reason} }"/>
+					showIcon="true" text="{change>/reason}" visible="{= !!${change>/reason} }"/>
 				<Table id="fields" items="{change>/fields}" visible="{= ${change>/kind} !== 'delete' &amp;&amp; ${change>/kind} !== 'activate' }">
 					<headerToolbar>
 						<Toolbar>

@@ -1,12 +1,11 @@
 // One change that is not sent yet, and the decision about it: the target of the app's route "offlineChange".
 sap.ui.define([
 	"sap/m/MessageBox", "sap/ui/core/Lib", "sap/ui/core/mvc/Controller", "sap/ui/model/json/JSONModel",
-	"sap/ui/model/resource/ResourceModel", "./formatters", "./Vault"
-], (MessageBox, Library, Controller, JSONModel, ResourceModel, formatters, Vault) => {
+	"sap/ui/model/resource/ResourceModel", "./Vault"
+], (MessageBox, Library, Controller, JSONModel, ResourceModel, Vault) => {
 	"use strict";
 
 	return Controller.extend("ui5.odata.vault.Change", {
-		...formatters,
 		onInit() {
 			const bundle = Library.getResourceBundleFor("ui5.odata.vault");
 			this.getView().setModel(new ResourceModel({ bundle }), "i18n");
