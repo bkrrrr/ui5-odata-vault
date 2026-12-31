@@ -84,20 +84,20 @@ sap.ui.define(["./Changes", "./emptyData", "./overlay"], (Changes, emptyData, Ov
 			await store.write([...entries].filter((entry) => !isSaved(entry)), removed);
 			Object.assign(this, parts);
 			this.#saved = entries;
-			this.view = this.data && overlay(this.data, this.changes);
+			this.view = overlay(/** @type {Data} */ (this.data), this.changes);
 		}
 
 		/** What the store holds of it: key → value */
 		#entries() {
-			const { root, data } = this;
+			const { root } = this, data = /** @type {Data} */ (this.data);
 			/** @returns {[string, any]} */
 			const entry = (kind, id, value) => [`${kind}|${root}|${id}`, value];
 			return new Map([
 				entry("metadata", "", this.metadata),
 				...[...this.definitions].map(([name, definition]) => entry("fetch", name, definition)),
-				...[...data?.sets ?? []].flatMap(([set, rows]) => [...rows]
+				...[...data.sets].flatMap(([set, rows]) => [...rows]
 					.map(([key, stored]) => entry("row", `${set}|${key}`, { set, key, stored }))),
-				...[...data?.media ?? []].map(([id, media]) => {
+				...[...data.media].map(([id, media]) => {
 					const at = id.indexOf("|");
 					return entry("media", id, { set: id.slice(0, at), key: id.slice(at + 1), media });
 				}),

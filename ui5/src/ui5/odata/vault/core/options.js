@@ -38,11 +38,7 @@ sap.ui.define(["./errors"], (Errors) => {
 	 */
 	function parseQuery(query) {
 		const options = {};
-		for (const part of query.split("&").filter(Boolean)) {
-			const eq = part.indexOf("=");
-			const name = decodeURIComponent(eq < 0 ? part : part.slice(0, eq));
-			if (name.startsWith("$")) add(options, name, eq < 0 ? "" : decodeURIComponent(part.slice(eq + 1).replace(/\+/g, " ")));
-		}
+		for (const [name, value] of new URLSearchParams(query)) if (name.startsWith("$")) add(options, name, value);
 		return options;
 	}
 
@@ -83,7 +79,7 @@ sap.ui.define(["./errors"], (Errors) => {
 
 	/** $search: words and "phrases", all of them must be found */
 	function parseSearch(text) {
-		const terms = (text ?? "").match(/"[^"]*"|\S+/g) ?? [];
+		const terms = text.match(/"[^"]*"|\S+/g) ?? [];
 		if (terms.some((t) => t === "OR" || t === "NOT" || /^[()]|\)$/.test(t))) throw unsupported(`$search=${text}`);
 		return terms.filter((t) => t !== "AND").map((t) => t.replace(/^"|"$/g, "").toLowerCase());
 	}

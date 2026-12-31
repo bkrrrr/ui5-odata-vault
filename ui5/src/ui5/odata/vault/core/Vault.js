@@ -5,16 +5,16 @@
 //   const vault = await Vault.start({ services: ["/odata/v4/orders/"], store });   // before the model exists
 //   await vault.fetch("Orders", { filter: "status eq 'open'", expand: "items,customer" });
 sap.ui.define([
-	"./automatic", "./Changes", "./errors", "./http", "./load", "./LocalAnswer", "./media", "./Remote",
+	"./automatic", "./Changes", "./errors", "./headers", "./http", "./load", "./LocalAnswer", "./media", "./Remote",
 	"./Service", "./batch", "./emptyData", "./state", "./sync/resolve", "./sync/send"
 ], (
-	automatic, Changes, Errors, Http, Load, LocalAnswer, Media, Remote, Service, Batch, emptyData, contentState,
-	decide, Send
+	automatic, Changes, Errors, Headers, wrapHttp, Load, LocalAnswer, Media, Remote, Service, Batch, emptyData,
+	contentState, decide, Send
 ) => {
 	"use strict";
 
 	const { ODataError } = Errors;
-	const { OWN_HEADER, wrapHttp } = Http;
+	const { OWN_HEADER } = Headers;
 	const { ambiguity, checkExpand, load, merge } = Load;
 	const { bodyOf } = Media;
 	const { isChange } = Batch;
@@ -41,7 +41,6 @@ sap.ui.define([
 	 *   reached. In mode "local" they still wait for a sync. false: nothing without a call
 	 * @property {() => Record<string, string> | Promise<Record<string, string>>} [headers]  for the vault's own
 	 *   requests, for example an Authorization
-	 * @property {any} [scope]  the window
 	 */
 
 	const folder = (url) => (url.endsWith("/") ? url : `${url}/`);
@@ -64,7 +63,6 @@ sap.ui.define([
 		#services;
 		#store;
 		#mode;
-		#scope;
 		#remote;
 		/** @type {Required<Keep>[]} */
 		#keeps;
@@ -84,16 +82,15 @@ sap.ui.define([
 		#version = 0;
 
 		/** @param {VaultOptions} options */
-		constructor({ services, store, models, mode = "auto", keep = [], headers = () => ({}), scope = globalThis }) {
+		constructor({ services, store, models, mode = "auto", keep = [], headers = () => ({}) }) {
 			if (!services?.length) throw new Error("ui5-odata-vault: which services? { services: [\"/odata/v4/orders/\"] }");
-			this.#scope = scope;
 			this.#store = store;
 			this.#mode = mode;
-			const base = scope.document?.baseURI ?? scope.location?.href;
+			const base = document.baseURI;
 			this.#services = services.map((url) => new Service(new URL(folder(url), base).href));
 			this.#keeps = keep.map((one) => this.#checkKeep(one, base));
 			// before the wrap: the vault's own requests go to the server
-			const send = scope.fetch.bind(scope);
+			const send = window.fetch.bind(window);
 			this.#remote = new Remote({ send, headers, models, onReached: (isReached) => this.#reached(isReached) });
 		}
 
@@ -113,11 +110,11 @@ sap.ui.define([
 		static async start(options) {
 			const vault = new Vault(options);
 			vault.#ready = vault.#open();
-			vault.#unwrap = wrapHttp(vault.#scope, {
+			vault.#unwrap = wrapHttp({
 				handles: (url) => !!vault.#serviceOf(url),
 				handle: (request, network) => vault.#handle(request, network)
 			});
-			for (const type of ["online", "offline"]) vault.#scope.addEventListener?.(type, vault.#notify);
+			for (const type of ["online", "offline"]) window.addEventListener(type, vault.#notify);
 			try {
 				await vault.#ready;
 			} catch (error) {
@@ -125,7 +122,7 @@ sap.ui.define([
 				throw error;
 			}
 			if (options.automatic ?? true) {
-				vault.#automatic = automatic(vault, { scope: vault.#scope, sends: vault.#mode !== "local" });
+				vault.#automatic = automatic(vault, { sends: vault.#mode !== "local" });
 				vault.#automatic.start(); // meanwhile the app starts
 			}
 			return vault;
@@ -135,7 +132,7 @@ sap.ui.define([
 		async stop() {
 			this.#automatic?.stop();
 			this.#unwrap();
-			for (const type of ["online", "offline"]) this.#scope.removeEventListener?.(type, this.#notify);
+			for (const type of ["online", "offline"]) window.removeEventListener(type, this.#notify);
 			await this.#queue;
 			(await Promise.resolve(this.#store).catch(() => null))?.close();
 		}
@@ -173,7 +170,7 @@ sap.ui.define([
 		}
 
 		get #hasNetwork() {
-			return this.#scope.navigator?.onLine !== false;
+			return navigator.onLine;
 		}
 
 		#reached(isReachable) {
@@ -188,7 +185,8 @@ sap.ui.define([
 			if (request.headers[OWN_HEADER]) return this.#remote.answerOwn(service, request, network);
 			await this.#ready;
 			const type = request.body instanceof Blob && request.body.type;
-			const asked = { ...request, headers: { ...type && { "content-type": type }, ...request.headers }, body: await bodyOf(request.body) };
+			const headers = { ...type && { "content-type": type }, ...request.headers };
+			const asked = { ...request, headers, body: await bodyOf(request) };
 			const send = async () => {
 				const result = await network();
 				this.#reached(!!result);
@@ -298,7 +296,7 @@ sap.ui.define([
 			for (const service of services.filter((s) => s.definitions.size)) {
 				const { root } = service, metadata = await this.#remote.metadata(service);
 				const dialect = await this.#remote.dialectOf(root, metadata), data = emptyData(dialect, []);
-				data.media = service.data?.media ?? data.media; // what has not changed is not loaded again
+				data.media = /** @type {Data} */ (service.data).media; // what has not changed is not loaded again
 				const fetchedAt = new Date().toISOString();
 				const loaded = await Promise.all([...service.definitions.values()]
 					.map((definition) => load(this.#remote, { root, data }, { ...definition, fetchedAt })));
@@ -363,7 +361,6 @@ sap.ui.define([
 				try {
 					sent += await this.#send(service);
 				} catch (error) {
-					if (!(error instanceof ODataError)) throw error;
 					errors.push(error);
 				}
 			}

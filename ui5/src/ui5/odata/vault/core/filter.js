@@ -57,7 +57,7 @@ sap.ui.define(["./errors", "./values"], (Errors, Values) => {
 	function tokenize(source) {
 		const tokens = [], end = source.trimEnd().length;
 		for (let at = 0; at < end;) {
-			at += /^\s*/.exec(source.slice(at))?.[0].length ?? 0;
+			at += source.slice(at).search(/\S/);
 			const token = tokenAt(source, at);
 			tokens.push(token);
 			at += token.text.length;

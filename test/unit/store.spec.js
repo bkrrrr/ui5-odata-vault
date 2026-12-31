@@ -82,8 +82,11 @@ test("the plugin is used only in a packaged app that has it", async ({ page }) =
 	await openPage(page);
 	const found = await page.evaluate(async () => {
 		const [{ sqlitePlugin }] = await globalThis.need("ui5/odata/vault/core");
-		const app = (native) => ({ Capacitor: { isNativePlatform: () => native, Plugins: { CapacitorSQLite: "plugin" } } });
-		return [app(true), app(false), {}].map((scope) => sqlitePlugin(scope));
+		const app = (native) => ({ isNativePlatform: () => native, Plugins: { CapacitorSQLite: "plugin" } });
+		return [app(true), app(false), undefined].map((Capacitor) => {
+			globalThis.Capacitor = Capacitor;
+			return sqlitePlugin() ?? null;
+		});
 	});
 	expect(found).toEqual(["plugin", null, null]);
 	await expect(openStore(page)).rejects.toThrow("@capacitor-community/sqlite");

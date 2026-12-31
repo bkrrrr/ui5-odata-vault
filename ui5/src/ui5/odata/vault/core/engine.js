@@ -5,7 +5,7 @@ sap.ui.define([
 	"use strict";
 
 	const { segment, segments, typedKey } = UrlPath;
-	const { ODataError, notStored, unsupported } = Errors;
+	const { ODataError, expected, notStored, unsupported } = Errors;
 	const { fromBase64 } = Media;
 	const { parseQuery } = Options;
 	const { queryList, queryOne } = Query;
@@ -25,8 +25,8 @@ sap.ui.define([
 
 	/** @returns {Answer} */
 	function errorAnswer(error) {
-		if (!(error instanceof ODataError)) throw error;
-		return answer(error.status, { error: { code: String(error.status), message: error.message } });
+		const { status, message } = expected(error);
+		return answer(status, { error: { code: String(status), message } });
 	}
 
 	/** "Orders(ID=1)/items?$top=5" → its steps and query options */

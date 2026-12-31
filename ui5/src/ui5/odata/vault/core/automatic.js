@@ -10,21 +10,19 @@ sap.ui.define([], () => {
 	/**
 	 * @param {Vault} vault
 	 * @param {object} options
-	 * @param {any} options.scope  the window
 	 * @param {boolean} options.sends  whether changes are sent too
 	 * @returns {{ start: () => Promise<void>, stop: () => void }}
 	 */
-	function automatic(vault, { scope, sends }) {
-		/** @type {ReturnType<typeof setTimeout> | null} */
-		let timer = null;
+	function automatic(vault, { sends }) {
+		let timer = 0;
 		let running = false, stopped = false, missing = false;
 		/** The changes after the last try: what the server did not take then is not sent again unasked */
 		let tried = "";
 		const changes = () => vault.state.changes.map(({ id, state }) => `${id} ${state}`).join();
 
 		const run = async () => {
-			timer = null;
-			if (running || stopped || scope.navigator?.onLine === false) return;
+			timer = 0;
+			if (running || stopped || !navigator.onLine) return;
 			running = true;
 			try {
 				await (sends ? vault.sync() : vault.update());
@@ -43,16 +41,16 @@ sap.ui.define([], () => {
 			return (sends && pending > 0 && changes() !== tried) || (missing && (problem?.status ?? 0) === 0);
 		};
 		const plan = () => {
-			if (timer || running || stopped || scope.navigator?.onLine === false || !waiting()) return;
-			timer = setTimeout(run, vault.state.online ? SOON : RETRY);
+			if (timer || running || stopped || !navigator.onLine || !waiting()) return;
+			timer = window.setTimeout(run, vault.state.online ? SOON : RETRY);
 		};
 		const online = () => {
 			if (!waiting()) return;
-			clearTimeout(timer ?? undefined);
+			clearTimeout(timer);
 			run();
 		};
 		const unsubscribe = vault.subscribe(plan);
-		scope.addEventListener?.("online", online);
+		window.addEventListener("online", online);
 		return {
 			start: () => {
 				missing = true;
@@ -60,9 +58,9 @@ sap.ui.define([], () => {
 			},
 			stop: () => {
 				stopped = true;
-				clearTimeout(timer ?? undefined);
+				clearTimeout(timer);
 				unsubscribe();
-				scope.removeEventListener?.("online", online);
+				window.removeEventListener("online", online);
 			}
 		};
 	}

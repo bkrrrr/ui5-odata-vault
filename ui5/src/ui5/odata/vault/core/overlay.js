@@ -2,7 +2,7 @@
 sap.ui.define(["./errors", "./metadata", "./saved"], (Errors, Metadata, Saved) => {
 	"use strict";
 
-	const { ODataError } = Errors;
+	const { expected } = Errors;
 	const { isInside } = Metadata;
 	const { applySaved, keyAs } = Saved;
 
@@ -49,8 +49,8 @@ sap.ui.define(["./errors", "./metadata", "./saved"], (Errors, Metadata, Saved) =
 		try {
 			return data.related(set, row, nav);
 		} catch (error) {
-			if (error instanceof ODataError) return []; // they are not on the device
-			throw error;
+			expected(error);
+			return []; // they are not on the device
 		}
 	}
 

@@ -34,7 +34,7 @@ sap.ui.define([], () => {
 			async write(puts, deletes) {
 				if (!asked) {
 					asked = true; // that the browser does not clean it up; it decides itself, and nothing waits for it
-					navigator.storage?.persist?.().catch(() => {});
+					navigator.storage?.persist();
 				}
 				let revision = 0;
 				await /** @type {Promise<void>} */ (new Promise((resolve, reject) => {

@@ -25,14 +25,13 @@ sap.ui.define(["./errors", "./options"], (Errors, Options) => {
 	}
 
 	/**
-	 * A request's body: what is no text as its bytes.
-	 * @param {any} body
-	 * @returns {Promise<string | null | Uint8Array>}
+	 * A request's body: a file as its bytes, everything else as text.
+	 * @param {HttpRequest} request
+	 * @returns {Promise<string | Uint8Array>}
 	 */
-	async function bodyOf(body) {
-		if (body == null || typeof body === "string") return body ?? null;
-		if (ArrayBuffer.isView(body)) return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
-		return new Uint8Array(await new Response(body).arrayBuffer());
+	async function bodyOf({ method, body }) {
+		const sent = new Response(body);
+		return method === "PUT" ? new Uint8Array(await sent.arrayBuffer()) : sent.text();
 	}
 
 	/** @param {string} text */
@@ -62,7 +61,7 @@ sap.ui.define(["./errors", "./options"], (Errors, Options) => {
 	 */
 	function mediaFields(data, { set, expand, media = [] }) {
 		return media.map((text) => {
-			const path = text.split("/"), field = path.pop() ?? "";
+			const path = text.split("/"), field = /** @type {string} */ (path.pop());
 			if (data.meta.version !== "4.0") throw unsupported(`media of an OData V2 service (${set}/${text})`);
 			if (!isExpanded(expand, path)) throw new ODataError(400, `media "${text}": ${path.join("/")} is not in the $expand`);
 			const owner = data.target(set, path);
