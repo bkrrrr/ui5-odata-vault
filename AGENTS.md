@@ -50,8 +50,7 @@ Offline data for UI5 apps, and a recorder for the OData data an app reads.
 ```sh
 npm run lint
 npm run types          # type declarations; also checks the JSDoc types
-oven run npm test
-npm run coverage       # all tests, and which code they run: test-results/coverage/index.html; fails below 98 % of the lines
+oven run npm test      # also says which code ran (test-results/coverage/index.html); fails below 98 % of the lines
 ```
 
 CI publishes to npm on a push to main when the version is new.
