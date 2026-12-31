@@ -12,19 +12,41 @@ function sourceOf(url) {
 	return /^\/(?:ui5\/src|src\/record)\//.test(inLibrary) ? new URL(inLibrary.slice(1), ROOT).href : null;
 }
 
-export async function startCounting(page) {
-	if (isCounting) await page.coverage.startJSCoverage({ resetOnNavigation: false });
-}
+const start = (page) => page.coverage.startJSCoverage({ resetOnNavigation: false });
 
-export async function saveCounts(page) {
-	if (!isCounting) return;
+async function save(page) {
 	const scripts = (await page.coverage.stopJSCoverage()).map((script) => ({ ...script, url: sourceOf(script.url) }));
 	const ours = scripts.filter(({ url }) => url);
 	if (ours.length) await reportOf().add(ours);
 }
 
+/** The browser forgets what a page counted when it loads the next one: it is saved before */
+export async function startCounting(page) {
+	if (!isCounting) return;
+	await start(page);
+	for (const load of ["goto", "reload"]) {
+		const original = page[load].bind(page);
+		page[load] = async (...args) => {
+			await save(page);
+			await start(page);
+			return original(...args);
+		};
+	}
+}
+
+export async function saveCounts(page) {
+	if (isCounting) await save(page);
+}
+
 export const test = base.extend({
 	page: async ({ page }, use) => {
+		await startCounting(page);
+		await use(page);
+		await saveCounts(page);
+	},
+	/** Another window of the same browser */
+	secondPage: async ({ context }, use) => {
+		const page = await context.newPage();
 		await startCounting(page);
 		await use(page);
 		await saveCounts(page);

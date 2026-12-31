@@ -13,5 +13,5 @@ export const reportOf = () => new CoverageReport({
 	entryFilter: ({ url }) => url.startsWith("file:") && OURS.test(url) && !url.includes("/node_modules/"),
 	sourceFilter: (path) => OURS.test(`/${path}`),
 	all: { dir: [`${root}ui5/src`, `${root}src`], filter: (path) => path.endsWith(".js") },
-	reports: ["v8", "console-details", "json-summary"]
+	reports: ["v8", "console-details", "json-summary", "json"]
 });
