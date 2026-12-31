@@ -1,6 +1,6 @@
 {
   "name": "ui5-odata-vault",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Offline data for UI5 apps (OData V2 and V4), and a recorder for the OData data an app reads",
   "homepage": "https://github.com/bkrrrr/ui5-odata-vault#readme",
   "repository": {
