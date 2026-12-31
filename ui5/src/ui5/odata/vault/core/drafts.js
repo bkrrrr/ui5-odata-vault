@@ -7,7 +7,7 @@ sap.ui.define([
 	"use strict";
 
 	const { isTemporary } = TemporaryKeys;
-	const { ODataError, refused, unsupported } = Errors;
+	const { ODataError, refused } = Errors;
 	const { filesOf } = Media;
 	const { checkNoDraft, checkRowFree, createRow, removeRow, updateRow } = Rows;
 	const { keyAs, partsOf, rowsOf } = Saved;
@@ -154,7 +154,7 @@ sap.ui.define([
 	 */
 	function saveOnServer({ data, base, changes }, set, row, action) {
 		const key = data.keyOf(set, row), stored = base.get(set, key);
-		if (!stored) throw unsupported("saving this draft"); // made on the device, but not as a draft
+		if (!stored) throw refused("This draft is not on the server any more");
 		const rows = new Map([...rowsOf(base, set, stored.row), ...rowsOf(data, set, row)].map((r) => [r.join("|"), r]));
 		changes.remove([changes.saving(set, key)]); // the service had refused it
 		changes.insert({ group: -changes.nextId, // no other change may join it

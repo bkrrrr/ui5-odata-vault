@@ -75,3 +75,21 @@ test("mode local loads by itself, but changes wait for a sync", async ({ page })
 	expect(await vault.sync()).toEqual({ sent: 1, open: 0 });
 	await vault.stop();
 });
+
+test("the service is closed: not asked again until there is something new to send", async ({ page }) => {
+	const { vault, network, send, online, rows } = await open(page);
+	await expect.poll(rows).toEqual([["Orders", 10]]);
+	const state = async (name) => (await vault.state())[name];
+	await online(false);
+	await send("DELETE", FIRST);
+	const mend = await network(({ method }, pass) => (method === "POST" ? { status: 503, body: "" } : pass()));
+	await online(true);
+	await expect.poll(() => state("problem")).toMatchObject({ status: 503 });
+	await mend();
+	await online(true);
+	await queued(vault);
+	expect(await state("pending")).toBe(1);
+	await send("PATCH", FIRST.replace(/1\)$/, "2)"), { title: "new" });
+	await expect.poll(() => state("pending")).toBe(0);
+	await vault.stop();
+});

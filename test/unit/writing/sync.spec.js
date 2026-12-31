@@ -319,7 +319,9 @@ test("what cannot be done offline says so and changes nothing", async ({ page })
 	const tries = [
 		[501, "POST", "submit", {}], [501, "PUT", `Orders(${FIRST})`, { title: "x" }],
 		[400, "POST", "Orders", { nothing: 1 }], [404, "PATCH", `Orders(${guid(9, 9)})`, { title: "x" }],
-		[409, "POST", "Orders", { ID: FIRST }], [501, "POST", "Orders", { "customer@odata.bind": "Customers(1)" }]
+		[409, "POST", "Orders", { ID: FIRST }], [501, "POST", "Orders", { "customer@odata.bind": "Customers(1)" }],
+		[501, "POST", "Orders", { customer: { ID: 1 } }], [501, "PATCH", `Orders(${FIRST})`, { items: [] }],
+		[404, "PATCH", `Orders(${FIRST})/customer`, { name: "x" }]
 	];
 	for (const [status, ...request] of tries) {
 		expect((await send(...request)).status, request.join(" ")).toBe(status);

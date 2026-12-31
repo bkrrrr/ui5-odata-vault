@@ -89,6 +89,8 @@ Feature: Offline data
 		And I should see rows at the "table"
 			| Field | My Value            |
 			| Image | image/svg+xml, 1 KB |
+		When I press the button "Back"
+		Then I should see "File Changed" in the row "Part 2"
 
 	Scenario: Changes made offline are sent by themselves
 		Given the device goes offline

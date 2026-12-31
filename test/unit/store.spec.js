@@ -1,7 +1,7 @@
 // The stores a packaged app can use, SQLite through the shape of Capacitor's plugin.
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "../counting/page.js";
-import { openPage } from "./vault.js";
+import { openPage, openVault } from "./vault.js";
 
 /** @capacitor-community/sqlite as a page sees it on iOS, on Node's SQLite */
 function plugin(files = new Map()) {
@@ -90,4 +90,45 @@ test("the plugin is used only in a packaged app that has it", async ({ page }) =
 	});
 	expect(found).toEqual(["plugin", null, null]);
 	await expect(openStore(page)).rejects.toThrow("@capacitor-community/sqlite");
+});
+
+test("SQLite, encrypted by the plugin", async ({ page }) => {
+	await openApp(page);
+	const rows = await page.evaluate(async () => {
+		const [{ sqliteStore }] = await globalThis.need("ui5/odata/vault/core");
+		const store = await sqliteStore("secret", { encrypted: true });
+		await store.write([["a", 1]], []);
+		return store.all();
+	});
+	expect(rows).toEqual([["a", 1]]);
+});
+
+test("IndexedDB of a newer version of the app: the vault does not start, and the page works without it", async ({ page }) => {
+	await openPage(page);
+	await page.evaluate(() => new Promise((resolve) => {
+		const opening = globalThis.indexedDB.open("vault", 9);
+		opening.onsuccess = () => { opening.result.close(); resolve(null); };
+	}));
+	await expect(openVault(page)).rejects.toThrow("version");
+	expect(await page.evaluate(async () => (await fetch("/odata/v4/orders/Orders/$count")).text())).toMatch(/^\d+$/);
+});
+
+test("IndexedDB: another page may delete it, and a page without locks can use it", async ({ page }) => {
+	await openPage(page);
+	const rows = await page.evaluate(async () => {
+		Object.defineProperty(navigator, "locks", { value: undefined });
+		const [{ indexedDbStore }] = await globalThis.need("ui5/odata/vault/core");
+		const store = await indexedDbStore("shared");
+		const kept = await store.exclusive(async () => {
+			await store.write([["a", 1]], []);
+			return store.all();
+		});
+		await new Promise((resolve, reject) => {
+			const deleting = globalThis.indexedDB.deleteDatabase("shared");
+			deleting.onsuccess = resolve;
+			deleting.onblocked = reject;
+		});
+		return kept;
+	});
+	expect(rows).toEqual([["a", 1]]);
 });

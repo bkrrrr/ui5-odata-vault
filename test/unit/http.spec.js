@@ -149,3 +149,10 @@ test("a built app loads the library as one file", async ({ page }) => {
 	expect(loaded.filter((path) => path.startsWith("/resources/ui5/odata/vault/") && path.endsWith(".js")))
 		.toEqual(["/resources/ui5/odata/vault/library-preload.js"]);
 });
+
+test("HEAD without the server: the answer without its text", async ({ page }) => {
+	const { vault, online, send } = await openVault(page);
+	await vault.fetch("Orders");
+	await online(false);
+	expect(await send("HEAD", "")).toEqual({ status: 200, body: "" });
+});

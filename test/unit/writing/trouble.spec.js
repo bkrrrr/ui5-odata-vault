@@ -1,7 +1,7 @@
 // What can go wrong between the device and the server while changes are sent.
 import { expect, test } from "../../counting/page.js";
 import { cutServer, goOnline } from "../network.js";
-import { STOCK, guid, multipart, openVault } from "../vault.js";
+import { ORDERS_V2, PICTURES, STOCK, guid, multipart, openVault } from "../vault.js";
 
 const FIRST = guid(1, 1); // order 1000
 
@@ -80,7 +80,7 @@ for (const when of ["before", "after"]) {
 }
 
 test("another selection while a change waits: it is sent, also of a row that is not here any more", async ({ page }) => {
-	const { vault, send, other, online } = await openVault(page, { service: "/odata/v2/orders/" });
+	const { vault, send, other, online } = await openVault(page, { service: ORDERS_V2 });
 	const path = `Orders(guid'${FIRST}')`;
 	await vault.fetch("Orders");
 	await online(false);
@@ -171,4 +171,68 @@ test("the server's row cannot be read after a conflict: the change is kept until
 	await mend();
 	expect(await vault.sync()).toEqual({ sent: 0, open: 1 });
 	expect((await vault.state()).conflicts).toBe(1);
+});
+
+for (const [what, answer, text] of [["is closed", { status: 503, body: "" }, "HTTP"], ["breaks off", null, ""]]) {
+	test(`V2: the service ${what} while a change is sent: it is kept and sent later`, async ({ page }) => {
+		const { vault, network, send, online } = await openVault(page, { service: ORDERS_V2 });
+		await vault.fetch("Orders");
+		await online(false);
+		await send("MERGE", `Orders(guid'${FIRST}')`, { title: "changed" });
+		await online(true);
+		const mend = await network(({ method }, pass) => (method === "POST" ? answer : pass()));
+		await expect(vault.sync()).rejects.toThrow(text);
+		expect(await vault.state()).toMatchObject({ pending: 1, conflicts: 0 });
+		await mend();
+		expect(await vault.sync()).toEqual({ sent: 1, open: 0 });
+	});
+}
+
+test("an image waits: the service is closed, then its record is not here any more", async ({ page }) => {
+	const { vault, network, upload, other, online } = await openVault(page, { service: PICTURES });
+	const image = `Products(${guid(3, 1)})/image`;
+	await vault.fetch("Products", { media: ["image"] });
+	await online(false);
+	await upload(image, [1, 2]);
+	await online(true);
+	const mend = await network(({ method }, pass) => (method === "PUT" ? { status: 503, body: "" } : pass()));
+	await expect(vault.sync()).rejects.toThrow("503");
+	await mend();
+	await vault.fetch("Products", { filter: `ID ne ${guid(3, 1)}` });
+	expect(await vault.sync()).toEqual({ sent: 1, open: 0 });
+	expect((await other.file(image)).bytes).toBe("0102");
+});
+
+test("a new customer with an order: the order is the customer's under its real key", async ({ page }) => {
+	const { vault, send, get, other, online } = await openOrders(page);
+	await vault.fetch("Customers");
+	await online(false);
+	const { body: customer } = await send("POST", "Customers", { name: "New customer" });
+	const { status, body: order } = await send("POST", `Customers(${customer.ID})/orders`, { number: 2000 });
+	expect(status).toBe(201);
+	await online(true);
+	expect(await vault.sync()).toMatchObject({ open: 0 });
+	expect((await other.get(`Orders(${order.ID})?$expand=customer`)).body.customer).toMatchObject({ ID: 7, name: "New customer" });
+	expect((await get(`Orders(${order.ID})`)).body.customer_ID).toBe(7);
+	await online(false);
+	expect((await send("POST", "Customers", { name: "Both at once", orders: [{ number: 2001 }] })).status).toBe(501);
+});
+
+test("a new record asked for with others that are not on the device: it comes without them", async ({ page }) => {
+	const { vault, send, online } = await openVault(page);
+	await vault.fetch("Orders");
+	await online(false);
+	const { status, body } = await send("POST", "Orders?$expand=customer", { number: 2000, customer_ID: 1 });
+	expect(status).toBe(201);
+	expect(body).toMatchObject({ number: 2000, customer_ID: 1 });
+	expect(body).not.toHaveProperty("customer");
+});
+
+test("not signed in any more: nothing is refused, the change goes after the next sign-in", async ({ page }) => {
+	const { vault, network } = await changeOffline(page);
+	const signIn = await network(({ method }, pass) => (method === "POST" ? { status: 401, body: "" } : pass()));
+	await expect(vault.sync()).rejects.toThrow("401");
+	expect((await vault.state()).changes).toMatchObject([{ state: "pending" }]);
+	await signIn();
+	expect(await vault.sync()).toEqual({ sent: 1, open: 0 });
 });

@@ -4,10 +4,10 @@ import { ORDERS, ORDERS_V2, PICTURES, guid, openVault } from "../vault.js";
 
 const TOKEN = "x-csrf-token";
 
-/** @returns {Promise<{ refused: number, calls: number }>} */
+/** @returns {Promise<{ refused: number, calls: number, isExpired: boolean }>} */
 async function guard(network) {
-	const seen = { refused: 0, calls: 0 };
 	let valid = 0;
+	const seen = { refused: 0, calls: 0, isExpired: false };
 	await network(async ({ method, headers }, pass) => {
 		const token = headers[TOKEN];
 		if (method === "GET" || method === "HEAD") {
@@ -16,6 +16,8 @@ async function guard(network) {
 			return { response, headers: { ...response.headers(), ...isAsked && { [TOKEN]: `token ${++valid}` } } };
 		}
 		seen.calls++;
+		if (seen.isExpired) valid++;
+		seen.isExpired = false;
 		if (token === `token ${valid}`) return pass();
 		seen.refused++;
 		return { status: 403, headers: { [TOKEN]: "Required" }, body: "" };
@@ -55,4 +57,11 @@ test("an image is sent with a token", async ({ page }) => {
 	expect(await vault.sync()).toEqual({ sent: 1, open: 0 });
 	expect(seen.calls - seen.refused).toBe(1);
 	expect((await other.file(image)).bytes).toBe("0102");
+	seen.isExpired = true; // while the file is on its way
+	await online(false);
+	await upload(image, [3]);
+	await online(true);
+	expect(await vault.sync()).toEqual({ sent: 1, open: 0 });
+	expect((await other.file(image)).bytes).toBe("03");
+	expect(seen.refused).toBeGreaterThan(0);
 });

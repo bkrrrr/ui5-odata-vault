@@ -54,7 +54,7 @@ const SAME = [
 	// one entity, and from there
 	`Orders(${ORDER})`, `Orders(ID=${ORDER})?$select=number&$expand=customer`, `Orders(${ORDER})/items?$orderby=position`,
 	`Orders(${ORDER})/items?$filter=${enc("position gt 10")}&$count=true&$orderby=position`,
-	`Orders(${ORDER})/items/$count`, `Orders(${ORDER})/customer`, `Orders(${ORDER})/title`, `Orders(${guid(1, 1)})/customer/name`, `Orders(${ORDER})/customer/name`,
+	`Orders(${ORDER})/items(${guid(2, 30)})`, `Orders(${ORDER})/items/$count`, `Orders(${ORDER})/customer`, `Orders(${ORDER})/title`, `Orders(${guid(1, 1)})/customer/name`, `Orders(${ORDER})/customer/name`,
 	"Orders/$count", `Orders/$count?$filter=${enc("status eq 'O'")}`,
 	`Orders(${guid(1, 1)})/customer`, `Orders(${guid(9, 9)})`, `Items(${guid(2, 30)})`
 ];

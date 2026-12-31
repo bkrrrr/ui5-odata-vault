@@ -15,8 +15,9 @@ Offline data for UI5 apps, and a recorder for the OData data an app reads.
   OData V2 model, `draft/` one that edits with drafts.
   `srv/drafts.cds` has orders and products with drafts, for `drafts.spec.js`, `local-drafts.spec.js`, `server-drafts.spec.js` and
   `uploads.spec.js` in `test/unit/writing/`; `srv/pictures.cds` rows with images, for `media.spec.js` and `uploads.spec.js`.
-- `core/`: `Vault.js` is the API and decides who answers a request; `Service.js` holds what is stored of one service;
-  `Remote.js` talks to the server and to UI5's models; `load.js` fetches; `LocalAnswer.js` answers from the stored rows with
+- `core/`: `Vault.js` is the API; `AppRequests.js` decides who answers a request; `Turns.js` lets one work at a time;
+  `Service.js` holds what is stored of one service; `Remote.js` talks to the server and to UI5's models; `Loader.js` knows what
+  to load and `load.js` fetches it; `LocalAnswer.js` answers from the stored rows with
   `engine.js` (reading) and `write.js` (`rows.js`, `drafts.js`); `state.js` makes the model `vault`.
 - Stored rows never change offline. Changes are a list (`Changes.js`), and `overlay.js` lays them over the rows: what the app sees.
 - `core/sync/`: `send.js` takes the changes group by group, `requests.js` says what they are for UI5's models, `draft.js` sends
@@ -42,13 +43,15 @@ Offline data for UI5 apps, and a recorder for the OData data an app reads.
   without an app, and the test is the app. No simulated browser. Broken networks are Playwright routes (`test/unit/network.js`).
 - ESLint limits the size and complexity of functions: split them, no disable comments. Names explain the code; comments only for
   the public API and for what a server or UI5 does unexpectedly.
+- New code comes with tests that run it. What a test cannot reach is dead code: remove it. Only a catch block nobody can
+  provoke gets `/* v8 ignore next */`.
 - `test/unit/traffic/`: real traffic of a test system with sample data.
 
 ```sh
 npm run lint
 npm run types          # type declarations; also checks the JSDoc types
 oven run npm test
-npm run coverage       # all tests, and which code they run: test-results/coverage/index.html
+npm run coverage       # all tests, and which code they run: test-results/coverage/index.html; fails below 98 % of the lines
 ```
 
 CI publishes to npm on a push to main when the version is new.

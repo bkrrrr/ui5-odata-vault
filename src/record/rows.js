@@ -193,7 +193,7 @@ class RowCollector {
 	}
 
 	#addNested(field, set, value, { isRead }) {
-		if (!set || SKIP_NAVIGATION.has(field) || !value || value.__deferred) return;
+		if (!this.#meta.sets[set] || SKIP_NAVIGATION.has(field) || !value || value.__deferred) return;
 		for (const child of [value.results ?? value].flat()) this.#add(set, child, { isRead, fixed: {} });
 	}
 
@@ -205,7 +205,6 @@ class RowCollector {
 	}
 
 	#add(set, raw, context) {
-		if (!this.#meta.sets[set] || !raw || typeof raw !== "object") return;
 		if (raw.IsActiveEntity === false) return; // a draft: the mock server makes its own
 		const row = { ...this.#fixedOf(set, raw, context.fixed), ...this.#fieldsOf(set, raw, context) };
 		const key = this.#keyOf(set, row), id = idOf(set, key);

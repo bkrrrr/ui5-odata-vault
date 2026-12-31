@@ -8,6 +8,7 @@ import { DataCollector } from "../../src/record/collect.js";
 import { pairBatch } from "../../src/record/batch.js";
 import { defaultMockPaths, mockFiles } from "../../src/record/files.js";
 import { parseMetadata } from "../../src/record/metadata.js";
+import { SMALL, json, serve, small } from "./recorded.js";
 
 const traffic = (name) => JSON.parse(readFileSync(new URL(`./traffic/${name}.json`, import.meta.url), "utf8"));
 const collect = (exchanges) => {
@@ -112,19 +113,6 @@ test("V4 (Fiori elements, draft): only active entities, draft flags reset, an ed
 	for (const rows of Object.values(service.sets)) for (const row of rows) expect(Object.keys(row).some((k) => k.startsWith("@"))).toBe(false);
 });
 
-const SMALL = `<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx"><edmx:DataServices>
-<Schema Namespace="s"><EntityContainer Name="C"><EntitySet Name="Orders" EntityType="s.Order"/></EntityContainer>
-<EntityType Name="Order"><Key><PropertyRef Name="ID"/></Key><Property Name="ID" Type="Edm.Int32"/>
-<Property Name="Status" Type="Edm.String"/><Property Name="Note" Type="Edm.String"/></EntityType></Schema>
-</edmx:DataServices></edmx:Edmx>`;
-const small = () => {
-	const data = new DataCollector();
-	data.service("https://x.test/srv/", { app: "my.app" });
-	data.exchange({ method: "GET", url: "https://x.test/srv/$metadata", status: 200, response: SMALL });
-	return data;
-};
-const json = (value) => JSON.stringify(value);
-
 test("an entity the recording created is left out, also when it is read again later", () => {
 	const data = small();
 	data.exchange({ method: "GET", url: "https://x.test/srv/Orders", status: 200, response: json({ value: [{ ID: 1, Status: "open" }] }) });
@@ -162,16 +150,6 @@ test("a service no manifest declared is found by its $batch; a missing $metadata
 		body: json({ requests: [{ id: "1", method: "GET", url: "Orders" }] }), responseType: "application/json",
 		response: json({ responses: [{ id: "1", status: 200, body: { value: [{ ID: 1 }] } }] }) });
 	expect(data.missingMetadata()).toEqual(["https://x.test/other/"]);
-});
-
-/** http://app.test: these files, and the package's own source under /src/ and /ui5/ */
-const serve = (page, files) => page.route("http://app.test/**", async (route) => {
-	const { pathname } = new URL(route.request().url());
-	if (/^\/(?:src|ui5)\//.test(pathname)) {
-		return route.fulfill({ contentType: "text/javascript", body: readFileSync(new URL(`../..${pathname}`, import.meta.url), "utf8") });
-	}
-	const file = files[pathname];
-	return file ? route.fulfill({ contentType: file[0], body: file[1] }) : route.fulfill({ status: 404 });
 });
 
 test("the recorder leaves the page's own sap alone", async ({ page }) => {

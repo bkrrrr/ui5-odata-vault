@@ -48,9 +48,14 @@ sap.ui.define(["./Changes", "./emptyData", "./overlay"], (Changes, emptyData, Ov
 		/** What the store has @type {Map<string, any>} */
 		#saved = new Map();
 
-		/** @param {string} root  absolute, ending in "/" */
-		constructor(root) {
-			this.root = root;
+		/** @param {string} address  absolute */
+		constructor(address) {
+			this.root = address.endsWith("/") ? address : `${address}/`;
+		}
+
+		/** Whether an address is the service's own, or below it */
+		hasAddress(url) {
+			return `${url}/`.startsWith(this.root);
 		}
 
 		/** Takes everything from the store's entries @param {(metadata: string) => Promise<any>} dialectOf */

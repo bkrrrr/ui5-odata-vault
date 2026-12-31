@@ -69,3 +69,12 @@ test("V2: the engine answers like the server", async ({ page }) => {
 	expect(await get(`${ORDERS_V2}Orders(guid'${guid(1, 1)}')/customer`)).toEqual({ status: 200, body: { d: null } });
 	expect((await send("PUT", `${ORDERS_V2}${ORDER}`, { title: "x" })).status).toBe(501);
 });
+
+test("what is not there, without the server", async ({ page }) => {
+	const { vault, online, get, sendText } = await openVault(page, { service: ORDERS_V2 });
+	await vault.fetch("Orders");
+	await online(false);
+	expect((await get("Nothing")).status).toBe(501);
+	expect((await get("Orders(number=1)")).status).toBe(400);
+	expect((await sendText("$batch", "no parts", "multipart/mixed")).body).not.toContain("HTTP/1.1");
+});
