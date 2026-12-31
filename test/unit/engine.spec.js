@@ -23,13 +23,15 @@ const FILTERS = [
 	"contains(title,'esk')", "startswith(title,'Desk')", "endswith(title,'chair')", "contains(tolower(title),'desk')",
 	"contains(title,'%')", "contains(title,'/')", "contains(title,'&')", "tolower(title) eq 'desk'",
 	"toupper(status) eq 'O'", "length(title) gt 8", "indexof(title,'e') eq 1", "substring(title,1,3) eq 'esk'",
-	"concat(status,title) eq 'ODesk'", "contains(title,'Ü')",
+	"concat(status,title) eq 'ODesk'", "contains(title,'Ü')", "trim(title) eq 'Desk'", "substring(title,1) eq 'esk'",
 	// dates
-	"year(dueOn) eq 2026", "month(dueOn) eq 4", "day(modifiedAt) eq 5",
+	"year(dueOn) eq 2026", "month(dueOn) eq 4", "day(modifiedAt) eq 5", "date(modifiedAt) eq 2026-06-05",
 	// other sets
 	"customer/city eq 'Berlin'", "customer/city eq null", "customer/name gt 'Customer C'", "items/any()",
 	"items/any(i:i/quantity gt 5)", "items/any(i:i/product eq 'Part 1' and i/quantity gt 2)",
-	"items/all(i:i/quantity lt 5)", "not items/any(i:i/quantity gt 5)"
+	"items/all(i:i/quantity lt 5)", "not items/any(i:i/quantity gt 5)",
+	// both sides
+	"'O' eq status", "customer_ID eq number", "weight gt 1e2", "status in (null,'O')", "total lt 1e30", "1 eq 1", "2 in (1,2)"
 ];
 
 const SAME = [
@@ -40,17 +42,19 @@ const SAME = [
 	list({ orderby: "customer/name desc,number" }),
 	list({ orderby: "number", top: 5, skip: 10, count: true }), list({ orderby: "number", skip: 45 }),
 	list({ orderby: "number", top: 0, count: true }), list({ top: 7 }),
-	list({ filter: "status eq 'X'", count: true, top: 3 }),
+	list({ filter: "status eq 'X'", count: true, top: 3 }), "Orders?sap-client=100&$top=1",
 	// fields and other sets
 	list({ select: "number,title", top: 3 }), list({ expand: "customer", orderby: "number", top: 5 }),
 	list({ expand: "customer($select=name),items($select=product,quantity;$orderby=position desc)", select: "number",
 		orderby: "number", top: 8 }),
 	list({ expand: "items($filter=quantity gt 3;$orderby=position)", select: "number", orderby: "number", top: 12 }),
 	list({ expand: "items($orderby=position;$top=1;$skip=1)", select: "number", orderby: "number", top: 8 }),
+	list({ expand: "items($filter=product eq 'Part 1,2;3';$orderby=position)", select: "number", orderby: "number", top: 3 }),
+	list({ expand: "items($count=true;$orderby=position)", select: "number", orderby: "number", top: 5 }),
 	// one entity, and from there
 	`Orders(${ORDER})`, `Orders(ID=${ORDER})?$select=number&$expand=customer`, `Orders(${ORDER})/items?$orderby=position`,
 	`Orders(${ORDER})/items?$filter=${enc("position gt 10")}&$count=true&$orderby=position`,
-	`Orders(${ORDER})/customer`, `Orders(${ORDER})/title`, `Orders(${ORDER})/customer/name`,
+	`Orders(${ORDER})/items/$count`, `Orders(${ORDER})/customer`, `Orders(${ORDER})/title`, `Orders(${guid(1, 1)})/customer/name`, `Orders(${ORDER})/customer/name`,
 	"Orders/$count", `Orders/$count?$filter=${enc("status eq 'O'")}`,
 	`Orders(${guid(1, 1)})/customer`, `Orders(${guid(9, 9)})`, `Items(${guid(2, 30)})`
 ];
@@ -121,6 +125,29 @@ test("what it cannot do or does not have is an error, not an empty or wrong answ
 	expect(await message(filter("geo.distance(title,title) lt 5"))).toContain(`${IMPOSSIBLE} the function geo.distance`);
 	expect(await message(filter("nothing eq 5"))).toBe("400 Orders has no property \"nothing\"");
 	expect((await get("Orders?$expand=customer")).status).toBe(200);
+	const wrong = {
+		400: ["Orders(title='x')", "Orders?$top=x", "Orders?$expand=(x)", "Orders?$expand=nothing", "Orders?$select=nothing",
+			`Orders(${ORDER})/nothing`, ...["number eq", "number eq )", "(number eq 1", "contains(title 'x')", "items/any(5)"].map(filter)],
+		501: ["", "(1)", "Nothing(1)", "Orders?$expand=*", "Orders?$orderby=length(title)", "Orders?$orderby=customer/$count",
+			...["number eq 1 # 2", "number eq 1 2"].map(filter)]
+	};
+	for (const [status, paths] of Object.entries(wrong)) {
+		for (const path of paths) expect.soft([path, (await get(path)).status]).toEqual([path, Number(status)]);
+	}
+});
+
+test("what OData allows and CAP does not", async ({ page }) => {
+	const { vault, online, get } = await openVault(page);
+	await vault.fetch("Orders", { expand: "items" });
+	await online(false);
+	expect((await get(filter("items/$count gt 2"))).body.value).toHaveLength(11);
+	const same = [["null eq title", "title eq null"],
+		["pickup ge 10:00", "pickup ge 10:00:00"], ["not (null ne urgent)", "urgent eq null"]];
+	for (const pair of same) {
+		const [one, other] = await Promise.all(pair.map(async (text) => (await get(filter(text))).body.value));
+		expect(one.length, pair[0]).toBeGreaterThan(0);
+		expect(one, pair[0]).toEqual(other);
+	}
 });
 
 test("$search finds words and phrases in all texts", async ({ page }) => {
@@ -134,5 +161,6 @@ test("$search finds words and phrases in all texts", async ({ page }) => {
 	expect(await titles("desk")).toEqual(["Desk", "desk lamp"]);
 	expect(await titles("lamp desk")).toEqual(["desk lamp"]);
 	expect(await titles("\"office chair\"")).toEqual(["Office chair"]);
+	expect(await titles(" ")).toHaveLength(9);
 	expect((await get(`Orders?$search=${enc("desk OR chair")}`)).status).toBe(501);
 });

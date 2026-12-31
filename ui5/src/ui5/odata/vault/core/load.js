@@ -109,7 +109,6 @@ sap.ui.define([
 	/** The stored rows that other definitions still want */
 	function keepRows(data, old, isKept) {
 		for (const [set, rows] of old.sets) {
-			if (!data.meta.sets[set]) continue; // the service no longer has it
 			for (const [key, stored] of rows) {
 				const from = stored.from.filter(isKept);
 				if (from.length) data.put(set, key, { ...stored, from });

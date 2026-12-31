@@ -2,9 +2,10 @@
 // while the app's are answered from the device.
 sap.ui.define([
 	"sap/ui/core/Messaging",
+	"sap/ui/core/message/MessageType",
 	"sap/ui/model/odata/ODataUtils",
 	"sap/ui/model/odata/v4/ODataUtils"
-], (Messaging, V2Utils, V4Utils) => {
+], (Messaging, MessageType, V2Utils, V4Utils) => {
 	"use strict";
 
 	const GROUP = "vault";
@@ -29,7 +30,9 @@ sap.ui.define([
 			serviceUrl, headers, metadataUrlParams, defaultUpdateMethod: "MERGE", refreshAfterChange: false, withCredentials: true
 		});
 		model.setDeferredGroups([GROUP]);
-		await model.metadataLoaded(true);
+		await model.metadataLoaded(true).catch(() => {
+			throw new Error(`The $metadata of ${serviceUrl} cannot be read`);
+		});
 		return model;
 	}
 
@@ -116,11 +119,12 @@ sap.ui.define([
 		} catch (error) {
 			return { failure: v4Error(error) };
 		}
-		const [message] = takeMessages(model);
+		// a success may bring messages too
+		const message = takeMessages(model).find((m) => m.getType() === MessageType.Error);
 		if (message) {
-			return { error: { status: message.getTechnicalDetails()?.httpStatus ?? 0, message: message.getMessage() } };
+			return { error: { status: message.getTechnicalDetails().httpStatus, message: message.getMessage() } };
 		}
-		return Promise.all(answers).then((rows) => ({ rows }), (error) => ({ error: v4Error(error) }));
+		return { rows: await Promise.all(answers) };
 	}
 
 	return {

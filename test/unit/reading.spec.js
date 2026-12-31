@@ -1,7 +1,7 @@
 // Fetching, updating and removing the data, and when the server is asked.
 import { expect, test } from "../counting/page.js";
 import { intercept } from "./network.js";
-import { ORDERS, openVault } from "./vault.js";
+import { ORDERS, PICTURES, STOCK, guid, multipart, openVault } from "./vault.js";
 
 const METADATA = `<edmx:Edmx Version="4.0" xmlns:edmx="http://docs.oasis-open.org/odata/ns/edmx"><edmx:DataServices>
 <Schema Namespace="s" xmlns="http://docs.oasis-open.org/odata/ns/edm"><EntityContainer Name="C"><EntitySet Name="Orders" EntityType="s.Order"/>
@@ -130,4 +130,38 @@ test("an error of the server is not covered up by stored data", async ({ page })
 	const { vault, read } = await start(page);
 	await vault.fetch("Orders");
 	expect(await read("Parts")).toBe(500);
+});
+
+test("nothing was ever fetched: each request without the server is an error, also in a $batch", async ({ page }) => {
+	const { get, sendText, online } = await openVault(page, { isOnline: false });
+	expect((await get("Orders")).status).toBe(504);
+	const ask = (...paths) => sendText("$batch", multipart("b", paths.map((path) => (
+		`Content-Type: application/http\r\n\r\nGET ${path} HTTP/1.1\r\n\r\n`))), "multipart/mixed;boundary=\"b\"");
+	const { status, body } = await ask("Orders");
+	expect([status, body]).toEqual([200, expect.stringContaining("504 Gateway Timeout")]);
+	await online(true);
+	expect((await get("Notes")).status).toBe(200);
+});
+
+test("a $batch: addresses of all kinds, a file, and what is not of the service", async ({ page }) => {
+	const { vault, sendText, online } = await openVault(page, { service: PICTURES });
+	await vault.fetch("Products", { media: ["image"] });
+	await vault.fetch("Parts", { filter: "ID eq null", media: ["photo"] }); // no rows
+	await online(false);
+	const get = async (path) => (await sendText("$batch", multipart("b", [
+		`Content-Type: application/http\r\n\r\nGET ${path} HTTP/1.1\r\n\r\n`]), "multipart/mixed;boundary=b")).body;
+	expect(await get("Products?$top=1")).toContain("200 OK");
+	expect(await get(`${PICTURES}Products?$top=1`)).toContain("200 OK");
+	expect(await get(`${ORDERS}Notes`)).toContain("501 Not Implemented");
+	expect(await get(`Products(${guid(3, 1)})/image`)).toContain("501 Not Implemented");
+});
+
+test("fetch, update and reset say what is wrong with them", async ({ page }) => {
+	await expect(openVault(page, { services: [] })).rejects.toThrow("which services?");
+	await expect(openVault(page, { services: [ORDERS, STOCK], keep: [{ set: "Orders" }] })).rejects.toThrow("which service has Orders?");
+	const { vault } = await openVault(page, { services: [ORDERS, STOCK], keep: [{ set: "Orders", service: ORDERS.slice(0, -1) }] });
+	await expect(vault.fetch("Orders", { service: "/odata/v4/other" })).rejects.toThrow("was not named at the start");
+	await vault.fetch("Customers", { service: ORDERS });
+	await vault.reset(); // the other service has nothing yet
+	expect((await vault.state()).sets).toMatchObject([{ set: "Orders", fetchedAt: null }]);
 });

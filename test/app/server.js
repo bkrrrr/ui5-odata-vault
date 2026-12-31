@@ -44,6 +44,10 @@ cds.on("served", async () => {
 		const { last } = await SELECT.one.from("shop.Customers").columns("max(ID) as last");
 		customer.ID ??= last + 1;
 	}));
+	const stock = await cds.connect.to("StockService");
+	stock.prepend(() => stock.before("CREATE", "Stock", ({ data: part }) => {
+		part.product ??= "Part 'new'";
+	}));
 });
 
 await cds.server({ port, in_memory: true });

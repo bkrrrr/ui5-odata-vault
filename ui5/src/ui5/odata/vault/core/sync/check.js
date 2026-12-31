@@ -76,6 +76,12 @@ sap.ui.define(["../media", "./accept", "./path", "./requests"], (Media, Accept, 
 		return isEdited;
 	}
 
+	/** Whether everything that should be deleted is gone already */
+	async function isGone(server, data, group) {
+		for (const change of group) if (change.kind !== "delete" || await currentRow(server, data, change)) return false;
+		return true;
+	}
+
 	/** Why a group failed: rows that changed on the server are conflicts, everything else is a refusal */
 	async function judge(server, data, group, { status, message }) {
 		const isEdited = OF_VERSION.has(status) && await findConflicts(server, data, group);
@@ -87,5 +93,5 @@ sap.ui.define(["../media", "./accept", "./path", "./requests"], (Media, Accept, 
 		for (const change of group) Object.assign(change, { state, message });
 	}
 
-	return { currentRow, arrived, judge };
+	return { currentRow, arrived, isGone, judge };
 });

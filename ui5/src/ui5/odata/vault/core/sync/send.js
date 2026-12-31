@@ -7,7 +7,7 @@ sap.ui.define([
 
 	const { isTemporary } = TemporaryKeys;
 	const { accept, acceptFile } = Accept;
-	const { arrived, currentRow, judge } = Check;
+	const { arrived, currentRow, isGone, judge } = Check;
 	const { discardLeftover, draftOf, sendDraft } = Draft;
 	const { filePath } = Path;
 	const { requestsOf } = Requests;
@@ -134,8 +134,9 @@ sap.ui.define([
 			mark(group, "sending");
 			await this.#save();
 			const { error, rows, etag } = await this.#transmit(group);
-			if (error) await judge(this.#server, this.#data, group, error);
-			else this.#accept(group, rows, etag);
+			if (!error) this.#accept(group, rows, etag);
+			else if (await isGone(this.#server, this.#data, group)) this.#accept(group, group.map(() => null));
+			else await judge(this.#server, this.#data, group, error);
 		}
 
 		/** @returns {Promise<Result & { etag?: string | null }>} */

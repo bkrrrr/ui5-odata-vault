@@ -40,7 +40,7 @@ sap.ui.define([], () => {
 				await /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
 					const transaction = db.transaction(ENTRIES, "readwrite", { durability: "strict" });
 					transaction.oncomplete = () => resolve();
-					transaction.onerror = transaction.onabort = () => reject(transaction.error);
+					transaction.onabort = () => reject(transaction.error); // at "error" it is not known yet
 					const entries = transaction.objectStore(ENTRIES);
 					const last = entries.get(REVISION);
 					last.onsuccess = () => {

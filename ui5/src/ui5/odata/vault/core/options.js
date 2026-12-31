@@ -79,7 +79,7 @@ sap.ui.define(["./errors"], (Errors) => {
 
 	/** $search: words and "phrases", all of them must be found */
 	function parseSearch(text) {
-		const terms = text.match(/"[^"]*"|\S+/g) ?? [];
+		const terms = [...text.matchAll(/"[^"]*"|\S+/g)].map(([term]) => term);
 		if (terms.some((t) => t === "OR" || t === "NOT" || /^[()]|\)$/.test(t))) throw unsupported(`$search=${text}`);
 		return terms.filter((t) => t !== "AND").map((t) => t.replace(/^"|"$/g, "").toLowerCase());
 	}

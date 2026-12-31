@@ -76,15 +76,15 @@ sap.ui.define(["./Changes", "./emptyData", "./overlay"], (Changes, emptyData, Ov
 		 */
 		async save(store, parts) {
 			const next = Object.assign(new Service(this.root), { ...this, ...parts }), entries = next.#entries();
+			const view = overlay(/** @type {Data} */ (next.data), next.changes); // first: they may not fit together
 			const isSaved = ([key, value]) => {
 				const old = this.#saved.get(key);
 				return old !== undefined && (old === value || !!IS_SAME[key.slice(0, key.indexOf("|"))]?.(old, value));
 			};
 			const removed = [...this.#saved.keys()].filter((key) => !entries.has(key));
 			await store.write([...entries].filter((entry) => !isSaved(entry)), removed);
-			Object.assign(this, parts);
+			Object.assign(this, parts, { view });
 			this.#saved = entries;
-			this.view = overlay(/** @type {Data} */ (this.data), this.changes);
 		}
 
 		/** What the store holds of it: key → value */
