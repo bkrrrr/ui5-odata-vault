@@ -1,28 +1,25 @@
 // Services that only take changes with a security token, as SAP Gateway does.
-import { expect, test } from "@playwright/test";
-import { ROOT, ROOT_V2, openVault } from "../vault.js";
+import { expect, test } from "../../coverage/page.js";
+import { ORDERS, ORDERS_V2, PICTURES, guid, openVault } from "../vault.js";
 
-const PICTURES = "/odata/v4/pictures/";
-const guid = (kind, n) => `${String(kind).padStart(8, "0")}-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const TOKEN = "x-csrf-token";
 
-/** @returns {{ refused: number, calls: number }} */
-function guard(scope) {
-	const { network } = scope, seen = { refused: 0, calls: 0 };
+/** @returns {Promise<{ refused: number, calls: number }>} */
+async function guard(network) {
+	const seen = { refused: 0, calls: 0 };
 	let valid = 0;
-	scope.network = async (input, init) => {
-		const token = new Headers(init?.headers).get(TOKEN);
-		if (/^(?:GET|HEAD)$/.test(init?.method ?? "GET")) {
-			const response = await network(input, init);
-			const headers = new Headers(response.headers);
-			if (/fetch/i.test(token ?? "")) headers.set(TOKEN, `token ${++valid}`);
-			return new Response(init?.method === "HEAD" ? null : response.body, { status: response.status, headers });
+	await network(async ({ method, headers }, pass) => {
+		const token = headers[TOKEN];
+		if (method === "GET" || method === "HEAD") {
+			const { response } = await pass();
+			const isAsked = /fetch/i.test(token ?? "");
+			return { response, headers: { ...response.headers(), ...isAsked && { [TOKEN]: `token ${++valid}` } } };
 		}
 		seen.calls++;
-		if (token === `token ${valid}`) return network(input, init);
+		if (token === `token ${valid}`) return pass();
 		seen.refused++;
-		return new Response("", { status: 403, headers: { [TOKEN]: "Required" } });
-	};
+		return { status: 403, headers: { [TOKEN]: "Required" }, body: "" };
+	});
 	return seen;
 }
 
@@ -31,31 +28,31 @@ test.beforeEach(async ({ request }) => {
 });
 
 for (const [service, path, body] of [
-	[ROOT, `Orders(${guid(1, 1)})`, { title: "with a token" }],
-	[ROOT_V2, `Orders(guid'${guid(1, 1)}')`, { title: "with a token" }]
+	[ORDERS, `Orders(${guid(1, 1)})`, { title: "with a token" }],
+	[ORDERS_V2, `Orders(guid'${guid(1, 1)}')`, { title: "with a token" }]
 ]) {
-	test(`${service}: changes are sent with a token`, async ({ baseURL }) => {
-		const { vault, scope, send } = await openVault({ baseURL, services: [service] });
+	test(`${service}: changes are sent with a token`, async ({ page }) => {
+		const { vault, network, online, send, other } = await openVault(page, { service });
 		await vault.fetch("Orders");
-		const seen = guard(scope);
-		scope.navigator.onLine = false;
-		await send(service === ROOT ? "PATCH" : "MERGE", `${service}${path}`, body);
-		scope.navigator.onLine = true;
+		const seen = await guard(network);
+		await online(false);
+		await send(service === ORDERS ? "PATCH" : "MERGE", `${service}${path}`, body);
+		await online(true);
 		expect(await vault.sync()).toEqual({ sent: 1, open: 0 });
 		expect(seen.calls - seen.refused).toBe(1);
-		const { title } = await (await fetch(`${baseURL}${ROOT}Orders(${guid(1, 1)})`)).json();
+		const { title } = (await other.get(`${ORDERS}Orders(${guid(1, 1)})`)).body;
 		expect(title).toBe("with a token");
 	});
 }
 
-test("an image is sent with a token", async ({ baseURL }) => {
-	const { vault, scope } = await openVault({ baseURL, services: [PICTURES] });
+test("an image is sent with a token", async ({ page }) => {
+	const { vault, network, online, upload, other } = await openVault(page, { service: PICTURES });
 	await vault.fetch("Products", { media: ["image"] });
-	const seen = guard(scope), url = `${baseURL}${PICTURES}Products(${guid(3, 1)})/image`;
-	scope.navigator.onLine = false;
-	await scope.fetch(url, { method: "PUT", body: new Uint8Array([1, 2]), headers: { "Content-Type": "image/webp" } });
-	scope.navigator.onLine = true;
+	const seen = await guard(network), image = `Products(${guid(3, 1)})/image`;
+	await online(false);
+	await upload(image, [1, 2]);
+	await online(true);
 	expect(await vault.sync()).toEqual({ sent: 1, open: 0 });
 	expect(seen.calls - seen.refused).toBe(1);
-	expect([...new Uint8Array(await (await fetch(url)).arrayBuffer())]).toEqual([1, 2]);
+	expect((await other.file(image)).bytes).toBe("0102");
 });

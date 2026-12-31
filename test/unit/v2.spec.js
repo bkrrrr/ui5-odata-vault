@@ -1,9 +1,8 @@
 // OData V2: the vault's answers must be the server's, as for V4 in engine.spec.js.
-import { expect, test } from "@playwright/test";
-import { ROOT_V2, openVault } from "./vault.js";
+import { expect, test } from "../coverage/page.js";
+import { ORDERS_V2, guid, openVault } from "./vault.js";
 
 const enc = encodeURIComponent;
-const guid = (kind, n) => `${String(kind).padStart(8, "0")}-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ORDER = `Orders(guid'${guid(1, 4)}')`;
 const list = (options) => `Orders?${Object.entries(options).map(([k, v]) => `$${k}=${enc(v)}`).join("&")}`;
 const filter = (text) => list({ filter: text, orderby: "number", select: "number" });
@@ -36,26 +35,26 @@ function strip(value) {
 }
 const plain = ({ status, body }) => ({ status, body: status >= 400 ? null : strip(body) });
 
-test("V2: the engine answers like the server", async ({ baseURL }) => {
-	const { vault, scope, get } = await openVault({ baseURL, services: [ROOT_V2] });
+test("V2: the engine answers like the server", async ({ page }) => {
+	const { vault, online, get } = await openVault(page, { service: ORDERS_V2 });
 	await vault.fetch("Orders", { expand: "items,customer" });
 	await vault.fetch("Customers");
-	expect(vault.state.sets.filter((s) => !s.with).map((s) => [s.set, s.rows])).toEqual([["Orders", 47], ["Customers", 6]]);
+	expect((await vault.state()).sets.filter((s) => !s.with).map((s) => [s.set, s.rows])).toEqual([["Orders", 47], ["Customers", 6]]);
 	for (const path of SAME) {
-		const name = decodeURIComponent(path), url = `${ROOT_V2}${path}`;
+		const name = decodeURIComponent(path), url = `${ORDERS_V2}${path}`;
 		await test.step(name, async () => {
-			scope.navigator.onLine = true;
-			const online = await get(url);
-			for (let next = online.body?.d?.__next; next;) {
-				const page = await get(next);
-				online.body.d.results.push(...page.body.d.results);
-				next = page.body.d.__next;
+			await online(true);
+			const there = await get(url);
+			for (let next = there.body?.d?.__next; next;) {
+				const more = await get(next);
+				there.body.d.results.push(...more.body.d.results);
+				next = more.body.d.__next;
 			}
-			scope.navigator.onLine = false;
-			expect.soft(plain(await get(url)), name).toEqual(plain(online));
+			await online(false);
+			expect.soft(plain(await get(url)), name).toEqual(plain(there));
 		});
 	}
-	const { status, body } = await get(`${ROOT_V2}Notes`);
+	const { status, body } = await get(`${ORDERS_V2}Notes`);
 	expect([status, body.error.message.value]).toEqual([504, "Not in the offline data: the list Notes"]);
-	expect((await get(`${ROOT_V2}${ORDER}/$links/items`)).status).toBe(501);
+	expect((await get(`${ORDERS_V2}${ORDER}/$links/items`)).status).toBe(501);
 });

@@ -14,6 +14,7 @@ const features = defineUi5BddConfig({ features: "test/features/*.feature", steps
 
 export default defineConfig({
 	testDir: "test/unit",
+	build: { external: ["**/src/record/**"] }, // as it is written: Node and the browser count the same lines
 	fullyParallel: true,
 	forbidOnly: CI,
 	retries: 0,

@@ -1,8 +1,9 @@
 // Recording OData data for a mock server: $metadata, $batch, and the rows per entity set as they
 // were before the recording changed anything. The fixtures in traffic/ are real traffic of the
 // abnamo testenv: smart controls over V2 (Approve Travels) and Fiori elements over V4 (sflight).
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../coverage/page.js";
 import { readFileSync } from "node:fs";
+import { ODataRecorder } from "../../src/record/ODataRecorder.js";
 import { DataCollector } from "../../src/record/collect.js";
 import { pairBatch } from "../../src/record/batch.js";
 import { defaultMockPaths, mockFiles } from "../../src/record/files.js";
@@ -218,6 +219,32 @@ test("in the browser (the launchpad tile): the app frame's XMLHttpRequest and fe
 	const data = await page.evaluate(() => globalThis.watching.stop());
 	expect(data.services.map((s) => [s.app, s.url])).toEqual([["my.app", "http://app.test/srv/"]]);
 	expect(data.services[0].sets.Orders).toEqual([{ Status: "open", ID: 1, Note: "a" }]);
+});
+
+test("from Node (the command line): what a page reads, images left out, a cached $metadata asked for again", async ({ page }) => {
+	const asked = [];
+	await serve(page, {
+		"/app/index.html": ["text/html", "<p>app</p>"],
+		"/app/manifest.json": ["application/json", json({ "sap.app": { id: "my.app", dataSources: { mainService: { uri: "/srv/", type: "OData" } } } })],
+		"/srv/Orders": ["application/json", json({ value: [{ ID: 1, Note: "a" }] })],
+		"/srv/Orders(1)/image": ["image/png", "png"]
+	});
+	page.request.get = async (url) => {
+		asked.push(url);
+		return { ok: () => true, text: async () => SMALL };
+	};
+	const recorder = new ODataRecorder(page);
+	recorder.start();
+	await page.goto("http://app.test/app/index.html");
+	const read = (paths) => page.evaluate(async (all) => {
+		for (const path of all) await (await fetch(path)).text();
+	}, paths);
+	await read(["/app/manifest.json", "/srv/Orders", "/srv/Orders(1)/image"]);
+	const { services: [service] } = await recorder.stop();
+	await read(["/srv/Orders?$filter=ID eq 2"]); // nobody listens any more
+	expect(asked).toEqual(["http://app.test/srv/$metadata"]);
+	expect(service).toMatchObject({ app: "my.app", metadata: SMALL, sets: { Orders: [{ ID: 1, Note: "a" }] } });
+	expect((await recorder.result()).services).toHaveLength(1);
 });
 
 test("in the browser: a $metadata that came before the wrap is fetched again at the end", async ({ page }) => {

@@ -1,9 +1,8 @@
 // The local engine must answer like the server: each request goes to both, and the rows must be the same.
-import { expect, test } from "@playwright/test";
-import { openVault } from "./vault.js";
+import { expect, test } from "../coverage/page.js";
+import { guid, openVault } from "./vault.js";
 
 const enc = encodeURIComponent;
-const guid = (kind, n) => `${String(kind).padStart(8, "0")}-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ORDER = guid(1, 4); // with items and a customer
 const list = (options) => `Orders?${Object.entries(options).map(([k, v]) => `$${k}=${enc(v)}`).join("&")}`;
 const filter = (text) => list({ filter: text, orderby: "number", select: "number" });
@@ -38,7 +37,7 @@ const SAME = [
 	// order and pages
 	list({ orderby: "number desc" }), list({ orderby: "total,number" }), list({ orderby: "total desc,number desc" }),
 	list({ orderby: "status,number desc" }), list({ orderby: "dueOn desc,number" }),
-	list({ orderby: "customer/name desc,number" }), list({ orderby: "title,number", select: "title,number" }),
+	list({ orderby: "customer/name desc,number" }),
 	list({ orderby: "number", top: 5, skip: 10, count: true }), list({ orderby: "number", skip: 45 }),
 	list({ orderby: "number", top: 0, count: true }), list({ top: 7 }),
 	list({ filter: "status eq 'X'", count: true, top: 3 }),
@@ -67,34 +66,45 @@ function strip(value) {
 /** What the app sees; the context's exact words and the text of an error may differ */
 const plain = ({ status, body }) => ({ status, body: status >= 400 ? null : strip(body) });
 
-test("the engine answers like the server", async ({ baseURL }) => {
-	const { vault, scope, get } = await openVault({ baseURL });
+test("the engine answers like the server", async ({ page }) => {
+	const { vault, online, sent, get } = await openVault(page);
 	await vault.fetch("Orders", { expand: "items,customer" });
 	await vault.fetch("Customers");
-	expect(vault.state.sets.filter((s) => !s.with).map((s) => [s.set, s.rows])).toEqual([["Orders", 47], ["Customers", 6]]);
+	expect((await vault.state()).sets.filter((s) => !s.with).map((s) => [s.set, s.rows])).toEqual([["Orders", 47], ["Customers", 6]]);
 	for (const path of SAME) {
 		const name = decodeURIComponent(path);
 		await test.step(name, async () => {
-			scope.navigator.onLine = true;
-			const online = await get(path);
+			await online(true);
+			const there = await get(path);
 			// the server gives 20 rows at most; the engine has no such limit
-			for (let next = online.body?.["@odata.nextLink"]; next;) {
-				const page = await get(next);
-				online.body.value.push(...page.body.value);
-				next = page.body["@odata.nextLink"];
+			for (let next = there.body?.["@odata.nextLink"]; next;) {
+				const more = await get(next);
+				there.body.value.push(...more.body.value);
+				next = more.body["@odata.nextLink"];
 			}
-			scope.navigator.onLine = false;
-			const sent = scope.sent.length;
-			expect.soft(plain(await get(path)), name).toEqual(plain(online));
-			expect(scope.sent.length).toBe(sent);
+			await online(false);
+			const { length } = sent;
+			expect.soft(plain(await get(path)), name).toEqual(plain(there));
+			expect(sent).toHaveLength(length);
 		});
 	}
 });
 
-test("what it cannot do or does not have is an error, not an empty or wrong answer", async ({ baseURL }) => {
-	const { vault, scope, get } = await openVault({ baseURL });
+test("text is sorted by its characters, as in ABAP; CAP ignores the case for a browser's language", async ({ page }) => {
+	const { vault, online, get } = await openVault(page);
+	await vault.fetch("Orders");
+	const titles = async () => (await get(list({ orderby: "title,number", filter: "title ne null" }))).body.value.map((o) => o.title);
+	const there = await titles();
+	await online(false);
+	const here = await titles();
+	expect(here).toEqual([...here].sort());
+	expect(here.slice(0, there.length)).not.toEqual(there);
+});
+
+test("what it cannot do or does not have is an error, not an empty or wrong answer", async ({ page }) => {
+	const { vault, online, get } = await openVault(page);
 	await vault.fetch("Orders", { filter: "status eq 'O'", expand: "customer" });
-	scope.navigator.onLine = false;
+	await online(false);
 	const message = async (path) => {
 		const { status, body } = await get(path);
 		return `${status} ${body.error?.message}`;
@@ -113,10 +123,10 @@ test("what it cannot do or does not have is an error, not an empty or wrong answ
 	expect((await get("Orders?$expand=customer")).status).toBe(200);
 });
 
-test("$search finds words and phrases in all texts", async ({ baseURL }) => {
-	const { vault, scope, get } = await openVault({ baseURL });
+test("$search finds words and phrases in all texts", async ({ page }) => {
+	const { vault, online, get } = await openVault(page);
 	await vault.fetch("Orders");
-	scope.navigator.onLine = false;
+	await online(false);
 	const titles = async (search) => {
 		const { body } = await get(`Orders?$search=${enc(search)}`);
 		return [...new Set(body.value.map((o) => o.title))].sort();

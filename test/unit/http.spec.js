@@ -1,5 +1,5 @@
 // The vault wraps XMLHttpRequest: requests that are not its own must not notice.
-import { expect, test } from "@playwright/test";
+import { expect, test } from "../coverage/page.js";
 
 test("other requests are left alone: abort, JSON, sync, errors", async ({ page }) => {
 	await page.goto("/app/index.html");
@@ -29,6 +29,7 @@ test("other requests are left alone: abort, JSON, sync, errors", async ({ page }
 });
 
 test("a built app loads the library as one file", async ({ page }) => {
+	test.skip(!!process.env.NODE_V8_COVERAGE, "coverage counts the files as they are written, one by one");
 	const loaded = [];
 	page.on("request", (request) => loaded.push(new URL(request.url()).pathname));
 	await page.goto("/app/index.html");
